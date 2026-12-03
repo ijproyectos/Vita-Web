@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { evaluarAccesoAdmin, RUTA_INGRESO_ADMIN, tieneVerificacionVigente } from "@/lib/admin/acceso";
-import { leerSecretoSesion } from "@/lib/admin/sesion";
+import { leerSecretoSesion, segundoFactorActivo } from "@/lib/admin/sesion";
 import { FormularioVerificacion } from "./formulario";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +16,7 @@ export const metadata: Metadata = {
 export default async function VerificarAdminPage() {
   const { usuario, decision } = await evaluarAccesoAdmin();
   if (!decision.permitido || !usuario) redirect(RUTA_INGRESO_ADMIN);
+  if (!segundoFactorActivo(process.env.ADMIN_EMAIL_2FA)) redirect("/adminvita");
   if (await tieneVerificacionVigente(usuario, decision.email)) redirect("/adminvita");
 
   return (
