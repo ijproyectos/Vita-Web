@@ -17,6 +17,11 @@ const SECRETO_MIN = 32;
 
 export type PayloadSesion = { u: string; e: string; i: number; x: number };
 
+/** The email code is temporarily off: only `ADMIN_EMAIL_2FA=on` requires it again. */
+export function segundoFactorActivo(raw: string | null | undefined): boolean {
+  return raw?.trim().toLowerCase() === "on";
+}
+
 /** El secreto tiene que existir y ser largo; si no, nadie puede completar la verificación. */
 export function leerSecretoSesion(raw: string | null | undefined): string | null {
   const v = raw?.trim();
