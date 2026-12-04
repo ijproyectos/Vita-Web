@@ -12,11 +12,13 @@ import { VitaIcon } from "@/lib/vita-icons";
 import * as registrosNucleo from "@/lib/registros/nucleo";
 import { armarFeed } from "@/lib/registros/feed";
 import type { CategoriaRegistro } from "@/lib/registros/tipos";
-import { cn } from "@/lib/utils";
 import { obtenerOpcionesPerfil, obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
 import { EncabezadoPerfil } from "@/components/vita/encabezado-perfil";
 import { EstadoVacioMonitoreo, TarjetaMini } from "./monitoreo/componentes";
 import { BotonAgregarSalud } from "./boton-agregar-salud";
+import { ChipFiltro } from "./chip-filtro";
+import { EstudiosPorSubida } from "./estudios-por-subida";
+import { TarjetaRegistro } from "./tarjeta-registro";
 
 type Filtro = "todo" | CategoriaRegistro;
 
@@ -28,14 +30,6 @@ const FILTROS: { id: Filtro; label: string }[] = [
   { id: "medicion", label: "Mediciones" },
 ];
 
-// Mismo mapa de categorías del diseño (catMeta, D:4867).
-const CAT_META: Record<CategoriaRegistro, { icono: string; clases: string }> = {
-  estudio: { icono: "vial", clases: "bg-chip-teal-bg text-chip-teal-ink" },
-  medicion: { icono: "chart", clases: "bg-chip-violet-bg text-chip-violet-ink" },
-  consulta: { icono: "stethoscope", clases: "bg-chip-amber-bg text-chip-amber-ink" },
-  vacuna: { icono: "syringe", clases: "bg-chip-rose-bg text-chip-rose-ink" },
-};
-
 function filtroDe(valor: string | string[] | undefined): Filtro {
   const v = Array.isArray(valor) ? valor[0] : valor;
   return FILTROS.some((f) => f.id === v) ? (v as Filtro) : "todo";
@@ -44,7 +38,8 @@ function filtroDe(valor: string | string[] | undefined): Filtro {
 export default async function MiSaludPage(props: PageProps<"/app/mi-salud">) {
   await requireUser();
   const supabase = await createClient();
-  const filtro = filtroDe((await props.searchParams)?.f);
+  const searchParams = await props.searchParams;
+  const filtro = filtroDe(searchParams?.f);
   // Familia: Mi Salud muestra la salud del perfil activo.
   const [activo, opciones] = await Promise.all([obtenerPerfilActivo(), obtenerOpcionesPerfil()]);
   const puedeEditar = activo.rol === "editar";
@@ -166,18 +161,9 @@ export default async function MiSaludPage(props: PageProps<"/app/mi-salud">) {
         <h2 className="px-0.5 pb-[11px] font-heading text-base font-extrabold tracking-[-0.3px]">Registros</h2>
         <nav aria-label="Filtrar registros" className="-mx-[18px] mb-[13px] flex gap-2 overflow-x-auto px-[18px] pb-1 [scrollbar-width:none]">
           {filtros.map((f) => (
-            <Link
-              key={f.id}
-              href={f.id === "todo" ? "/app/mi-salud" : `/app/mi-salud?f=${f.id}`}
-              scroll={false}
-              aria-current={filtro === f.id ? "page" : undefined}
-              className={cn(
-                "shrink-0 whitespace-nowrap rounded-full px-3.5 py-2 text-[12.5px] font-bold transition-colors motion-reduce:transition-none",
-                filtro === f.id ? "bg-ink text-cream" : "bg-card text-slate-brand shadow-item"
-              )}
-            >
+            <ChipFiltro key={f.id} href={f.id === "todo" ? "/app/mi-salud" : `/app/mi-salud?f=${f.id}`} activo={filtro === f.id}>
               {f.label}
-            </Link>
+            </ChipFiltro>
           ))}
         </nav>
 
@@ -217,45 +203,13 @@ export default async function MiSaludPage(props: PageProps<"/app/mi-salud">) {
               </Link>
             )}
           </div>
+        ) : filtro === "estudio" ? (
+          <EstudiosPorSubida estudios={estudios} params={{ anio: searchParams?.anio, mes: searchParams?.mes }} />
         ) : (
           <ul className="flex flex-col gap-[9px]">
-            {visibles.map((r) => {
-              const meta = CAT_META[r.cat];
-              const contenido = (
-                <>
-                  <div className={cn("flex size-10 shrink-0 items-center justify-center rounded-[13px]", meta.clases)}>
-                    <VitaIcon name={meta.icono} size={18} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <div className="truncate font-heading text-[14.5px] font-extrabold tracking-[-0.25px]">{r.titulo}</div>
-                      <div className="shrink-0 text-[11px] font-semibold tabular-nums text-subtle">{r.cuando}</div>
-                    </div>
-                    <div className="mt-[3px] text-[11.5px] font-medium text-subtle">{r.sub}</div>
-                    <div className="mt-[9px] flex flex-wrap items-center gap-[7px]">
-                      {r.adjunto && (
-                        <div className="inline-flex items-center gap-1.5 rounded-full bg-canvas px-2.5 py-1 text-[11px] font-bold text-slate-brand">
-                          <VitaIcon name="paperclip" size={11} strokeWidth={2.2} />
-                          {r.adjunto}
-                        </div>
-                      )}
-                      <div className="text-[10.5px] font-bold uppercase tracking-[0.06em] text-faint">· {r.origen === "vita" ? "vita" : "manual"}</div>
-                    </div>
-                  </div>
-                </>
-              );
-              return (
-                <li key={r.clave}>
-                  {r.href ? (
-                    <Link href={r.href} className="flex items-start gap-3 rounded-[16px] bg-card p-3.5 shadow-item">
-                      {contenido}
-                    </Link>
-                  ) : (
-                    <div className="flex items-start gap-3 rounded-[16px] bg-card p-3.5 shadow-item">{contenido}</div>
-                  )}
-                </li>
-              );
-            })}
+            {visibles.map((r) => (
+              <TarjetaRegistro key={r.clave} registro={r} />
+            ))}
           </ul>
         )}
       </section>
