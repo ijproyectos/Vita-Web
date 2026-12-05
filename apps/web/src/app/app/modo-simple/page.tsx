@@ -34,20 +34,21 @@ export default async function ModoSimplePage() {
     obtenerPrefs(supabase, usuario.id),
   ]);
   const ahoraHHMM = medicamentos.horaEnAR();
-  const [turno, mediciones, medirHoy, turnoProximo] = await Promise.all([
+  // Todo lo que no depende de lo anterior, junto. "No la tomé" (057): esas dosis ya no se piden (sin la migración, el
+  // set viene vacío). Medianoche (00:00-00:30 AR): la dosis de AYER sin tomar va primero, como "Era ayer" en el resto
+  // de la app; fuera de la ventana listarVencidasDeAyer no consulta nada.
+  const [turno, mediciones, medirHoy, turnoProximo, omitidasHoy, vencidasAyer] = await Promise.all([
     config.ver_turnos ? conRespaldo(turnoParaMostrar(supabase, usuario.id), null, "el turno") : null,
     config.ver_mediciones ? conRespaldo(medicionesParaMostrar(supabase, usuario.id), null, "las mediciones") : null,
     // "Es hora de medirte…": del plan de monitoreo, como un recordatorio de pastilla.
     config.ver_mediciones ? conRespaldo(medirDeHoy(supabase, usuario.id), [], "el plan de mediciones") : [],
     // Solo para la respuesta hablada de la charla: sin "ver turnos" no se menciona ninguno.
     config.ver_turnos ? conRespaldo(proximoTurnoParaCharla(supabase, usuario.id, ahoraHHMM), null, "el próximo turno") : null,
+    medicamentos.idsOmitidas(supabase, hoy.map((m) => m.id), medicamentos.fechaEnAR()),
+    medicamentos.listarVencidasDeAyer(supabase, usuario.id),
   ]);
-  // "No la tomé" (057): esas dosis ya no se piden. Sin la migración, el set viene vacío.
-  const omitidasHoy = await medicamentos.idsOmitidas(supabase, hoy.map((m) => m.id), medicamentos.fechaEnAR());
   const pendienteHoy = proximoGrupoPendiente(hoy.filter((m) => !omitidasHoy.has(m.id)), ahoraHHMM);
-  // Medianoche (00:00-00:30 AR): la dosis de AYER sin tomar va primero, como "Era ayer" en el
-  // resto de la app; se marca con la fecha de ayer. Fuera de la ventana no consulta nada.
-  const vencidasAyer = await medicamentos.listarVencidasDeAyer(supabase, usuario.id);
+  // La dosis de ayer se marca con la fecha de ayer.
   const omitidasAyer = vencidasAyer.length
     ? await medicamentos.idsOmitidas(supabase, vencidasAyer.map((m) => m.id), medicamentos.fechaAyerEnAR())
     : new Set<string>();

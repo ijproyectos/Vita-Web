@@ -18,11 +18,15 @@ export default async function MedicamentosPage(props: PageProps<"/app/medicament
   await requireUser();
   const supabase = await createClient();
   const activo = await obtenerPerfilActivo();
-  const todos = await medicamentos.listarTodos(supabase, activo.id);
+  // Remedios y stock juntos (antes iban de a uno); el detalle necesita la lista, así que va después.
+  const [todos, gruposStock] = await Promise.all([
+    medicamentos.listarTodos(supabase, activo.id),
+    inventario.listarGruposSeguro(supabase, activo.id),
+  ]);
   const grupos = agruparMedicamentos(todos);
   const detalle = await cargarDatosDetalleMedicamento(supabase, activo.id, todos);
   const stocks: StockPorFila = {};
-  for (const g of await inventario.listarGruposSeguro(supabase, activo.id)) {
+  for (const g of gruposStock) {
     if (!g.inventario) continue;
     for (const id of g.medicamentoIds) stocks[id] = { stock: g.inventario.stock, porToma: g.inventario.pastillas_por_toma };
   }

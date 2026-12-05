@@ -3,7 +3,7 @@ import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { requireNoSuspendida } from "@/lib/suspensiones/guardia";
+import { consultarSuspension, requireNoSuspendida } from "@/lib/suspensiones/guardia";
 import { listarElders } from "@/lib/cuidadores/nucleo";
 import type { ElderVinculado } from "@/lib/cuidadores/tipos";
 
@@ -14,9 +14,14 @@ import type { ElderVinculado } from "@/lib/cuidadores/tipos";
  */
 async function resolverUsuario() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // La suspensión se consulta AL MISMO TIEMPO que la sesión (antes iba después: un viaje más a la base por pantalla).
+  // `mi_suspension` lee `auth.uid()` del mismo token, así que no necesita esperar a getUser; sin sesión no
+  // devuelve nada y igual se redirige al login. requireNoSuspendida() de abajo usa el resultado memoizado.
+  const [
+    {
+      data: { user },
+    },
+  ] = await Promise.all([supabase.auth.getUser(), consultarSuspension()]);
 
   if (!user) {
     redirect("/login");

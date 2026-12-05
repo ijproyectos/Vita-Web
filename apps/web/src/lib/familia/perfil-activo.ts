@@ -8,7 +8,7 @@ import { nombreConMayuscula } from "@/lib/perfil/formato";
 import { obtenerPerfilCacheado } from "@/lib/perfil/cacheado";
 import { colorPorDefecto } from "./colores";
 import { ErrorLecturaFamilia, estadoHoyPorPerfil, leerFamilia, listarFamilia } from "./nucleo";
-import { esColorPerfil, type MiembroFamilia, type OpcionPerfil, type PerfilActivo, type RolVinculo } from "./tipos";
+import { esColorPerfil, type EstadoHoyPerfil, type MiembroFamilia, type OpcionPerfil, type PerfilActivo, type RolVinculo } from "./tipos";
 
 // Perfil activo de /app/*: de quién son los remedios/turnos/salud que se ven
 // y se cargan. Vive en la cookie `vita_perfil` (httpOnly, path /app) y NUNCA
@@ -91,25 +91,29 @@ export async function obtenerPerfilActivo(): Promise<PerfilActivo> {
 /** Opciones del selector: el propio perfil primero y después las personas que cuido. */
 const calcularOpciones = cache(async (): Promise<OpcionPerfil[]> => {
   const { propio, familia } = await resolverContexto();
-  // Línea de estado por persona (V7 "¿De quién querés ver?"): 2 consultas en
-  // total, y solo si hay a quién cambiar (con un único perfil el selector
-  // no se muestra).
-  const estados =
-    familia.length > 0
-      ? await estadoHoyPorPerfil(await createClient(), [propio.id, ...familia.map((m) => m.id)])
-      : new Map();
+  // Sin la línea de estado: se pide recién al abrir el selector (`estadosDeFamilia`), no en cada pantalla.
   return [
-    { id: propio.id, nombre: propio.nombre, color: propio.color, sub: "Tu perfil", esPropio: true, estado: estados.get(propio.id) },
+    { id: propio.id, nombre: propio.nombre, color: propio.color, sub: "Tu perfil", esPropio: true },
     ...familia.map((m, i) => ({
       id: m.id,
       nombre: m.nombre,
       color: m.color ?? colorPorDefecto(i),
       sub: [m.relacion, m.rol === "ver" ? "Solo ver" : null].filter(Boolean).join(" · ") || "A tu cargo",
       esPropio: false,
-      estado: estados.get(m.id),
     })),
   ];
 });
+
+/**
+ * Línea de estado del selector ("2 de 5 hoy" / "Losacor 9:00 sin marcar") por id, para el propio perfil y las
+ * personas que cuida. Se calcula al abrir el selector, no en cada pantalla. Vacío si no hay familia o algo falla.
+ */
+export async function estadosDeFamilia(): Promise<Record<string, EstadoHoyPerfil>> {
+  const contexto = await resolverContexto().catch(() => null);
+  if (!contexto || contexto.familia.length === 0) return {};
+  const estados = await estadoHoyPorPerfil(await createClient(), [contexto.propio.id, ...contexto.familia.map((m) => m.id)]);
+  return Object.fromEntries(estados);
+}
 
 // Lo usan las Server Actions, que nunca lanzan: si no se sabe a quién cuida el usuario,
 // se niega la operación sobre otras personas; lo propio no depende de esa lectura. Otro error (la redirección de sesión) sigue su curso.

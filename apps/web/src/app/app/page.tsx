@@ -61,7 +61,7 @@ export default async function HomePage(props: PageProps<"/app">) {
   }
   if (destino === "modo-simple") redirect("/app/modo-simple");
 
-  const [perfil, medsHoy, todosLosMeds, adherencia, turnosProximos, grupos, noLeidos, pedidosAyuda, observaciones] = await Promise.all([
+  const [perfil, medsHoy, todosLosMeds, adherencia, turnosProximos, grupos, noLeidos, pedidosAyuda, observaciones, deAyer] = await Promise.all([
     obtenerPerfilCacheado(pid),
     medicamentos.listarHoy(supabase, pid),
     medicamentos.listarTodos(supabase, pid),
@@ -73,10 +73,16 @@ export default async function HomePage(props: PageProps<"/app">) {
     listarPedidosAyudaPendientes(supabase, usuario.id),
     // "vita notó…": observaciones por reglas del perfil activo (vacío sin la migración 062).
     listarObservaciones(supabase, pid),
+    // Dosis de ayer todavía sin marcar (hasta las 00:30 AR).
+    medicamentos.listarVencidasDeAyer(supabase, pid),
   ]);
 
-  // Los recordatorios ("te recordó X") son para la persona logueada.
-  const recordatorios = activo.esPropio ? await listarRecordatoriosPendientes(supabase, usuario.id, medsHoy) : [];
+  // Lo que depende de los remedios de hoy, junto (antes iban de a uno). Los recordatorios ("te recordó X") son
+  // para la persona logueada; "No la tomé" (057) no es una dosis vencida sin confirmar.
+  const [recordatorios, omitidasHoy] = await Promise.all([
+    activo.esPropio ? listarRecordatoriosPendientes(supabase, usuario.id, medsHoy) : Promise.resolve([]),
+    medicamentos.idsOmitidas(supabase, medsHoy.map((m) => m.id), medicamentos.fechaEnAR()),
+  ]);
 
   // Tira de poco stock (V7): el medicamento con menos pastillas, "alcanzan hasta el jueves".
   const stockBajo: ItemStockBajo[] = grupos
@@ -95,9 +101,6 @@ export default async function HomePage(props: PageProps<"/app">) {
 
   // Dosis de hoy que ya pasaron de hora sin marcar.
   const ahora = medicamentos.horaEnAR();
-  const deAyer = await medicamentos.listarVencidasDeAyer(supabase, pid);
-  // "No la tomé" (057) no es una dosis vencida sin confirmar.
-  const omitidasHoy = await medicamentos.idsOmitidas(supabase, medsHoy.map((m) => m.id), medicamentos.fechaEnAR());
   const vencidas: DosisVencida[] = [
     // Hasta las 00:30 AR, las de ayer que quedaron sin tomar van primero.
     ...[...deAyer]

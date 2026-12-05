@@ -14,9 +14,14 @@ import { VitaChatOverlayLazy } from "./_chat/vita-chat-overlay-lazy";
 
 export default async function AppLayout({ children }: LayoutProps<"/app">) {
   const usuario = await requireUser();
-  // Cuenta suspendida (mal uso / falta de pago): no ve la app, ve /suspendida. Una consulta indexada por request.
+  // Cuenta suspendida (mal uso / falta de pago): no ve la app, ve /suspendida. Ya consultada dentro de requireUser.
   await requireNoSuspendida();
-  const perfil = await obtenerPerfilCacheado(usuario.id);
+  // Perfil, perfil activo y opciones del selector, juntos (antes el perfil iba primero: un viaje más a la base).
+  const [perfil, activo, opciones] = await Promise.all([
+    obtenerPerfilCacheado(usuario.id),
+    obtenerPerfilActivo(),
+    obtenerOpcionesPerfil(),
+  ]);
 
   // Onboarding (nombre + encuesta scripteada) se muestra una sola vez —
   // gatea toda /app/* acá, en el punto de entrada compartido.
@@ -24,9 +29,8 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
     redirect("/onboarding/para-quien");
   }
 
-  // Para la pulsación larga de "Perfil" (abre el selector de perfiles): solo
+  // `opciones`: para la pulsación larga de "Perfil" (abre el selector de perfiles); solo
   // tiene sentido si hay a quién cambiar.
-  const [activo, opciones] = await Promise.all([obtenerPerfilActivo(), obtenerOpcionesPerfil()]);
 
   return (
     <ChatOverlayProvider>
