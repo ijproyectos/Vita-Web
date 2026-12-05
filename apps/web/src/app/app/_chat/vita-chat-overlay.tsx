@@ -10,6 +10,7 @@ import { useChatOverlay } from "@/lib/chat/overlay-context";
 import { VitaAvatar } from "@/components/vita/v-mark";
 import type { EstadoAvatar } from "@/components/vita/estados-avatar";
 import { VitaIcon } from "@/lib/vita-icons";
+import { Bloque } from "@/components/vita/esqueletos";
 import { cargarHiloAction, obtenerUsoHoyAction } from "./chat-actions";
 import { BarraUso, barraUsoTono, sinCupo, textoConsultas, textoRestante } from "@/components/uso-ia/barra-uso";
 import type { UsoDiario } from "@/lib/uso-ia/tipos";
@@ -99,6 +100,8 @@ export function VitaChatOverlay({
   const [prefijo, setPrefijo] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [mensajes, setMensajes] = useState<MensajeChatUI[]>([mensajeBienvenida()]);
+  // Hasta que llega el hilo no se muestra la bienvenida (con historia, la pantalla saltaba de la bienvenida a la charla).
+  const [hiloListo, setHiloListo] = useState(false);
   const [entrada, setEntrada] = useState("");
   const [enviando, setEnviando] = useState(false);
   const { silenciada, alternar: alternarSilencio } = useSilencioVita();
@@ -260,6 +263,7 @@ export function VitaChatOverlay({
     cargadoRef.current = true;
     cargarHiloAction()
       .then((r) => {
+        setHiloListo(true);
         if (r.status !== "success" || r.mensajes.length === 0) return;
         const guardados = r.mensajes.map(aMensajeUI);
         // Si la persona ya escribió mientras cargaba, lo nuevo queda debajo; la bienvenida sobra con historia.
@@ -267,7 +271,7 @@ export function VitaChatOverlay({
         setHayMas(r.hayMas);
         requestAnimationFrame(() => finRef.current?.scrollIntoView({ behavior: "instant" }));
       })
-      .catch(() => {});
+      .catch(() => setHiloListo(true));
     obtenerUsoHoyAction()
       .then(setUso)
       .catch(() => {});
@@ -607,7 +611,9 @@ export function VitaChatOverlay({
           : moodAvatar;
 
   const agotado = sinCupo(uso);
-  const vacio = mensajes.length <= 1 && !enviando;
+  const vacio = hiloListo && mensajes.length <= 1 && !enviando;
+  // Si la persona ya escribió mientras cargaba, se ve lo suyo en vez del esqueleto.
+  const esperandoHilo = !hiloListo && mensajes.every((m) => m.bienvenida);
   const ahoraMs = new Date().getTime();
 
   // Subir hasta el borde de arriba trae la página anterior sin tocar un botón (el botón queda de respaldo).
@@ -699,7 +705,14 @@ export function VitaChatOverlay({
               </button>
             </div>
           )}
-          {mensajes.map((m, i) => (
+          {esperandoHilo && (
+            <div role="status" aria-label="Cargando la charla" className="space-y-3 pt-2">
+              <Bloque className="h-12 w-3/5 rounded-[20px]" />
+              <Bloque className="ml-auto h-10 w-2/5 rounded-[20px]" />
+              <Bloque className="h-16 w-2/3 rounded-[20px]" />
+            </div>
+          )}
+          {!esperandoHilo && mensajes.map((m, i) => (
             <Fragment key={i - prefijo}>
               {(() => {
                 const etiqueta = m.bienvenida ? null : separadorAntes(i > 0 ? mensajes[i - 1].timestamp : null, m.timestamp, ahoraMs);
