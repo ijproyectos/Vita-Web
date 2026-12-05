@@ -12,6 +12,7 @@ import {
   resumenCuando,
   type CuandoForm,
 } from "@/lib/medicamentos/cuando";
+import { INTERVALO_MAXIMO, type UnidadIntervalo } from "@/lib/medicamentos/frecuencia";
 import { CONFIG_FORMA, FORMAS, resumenStock, type FormaMedicamento } from "@/lib/medicamentos/forma";
 import { STOCK_MAXIMO } from "@/lib/inventario/tipos";
 
@@ -116,15 +117,19 @@ export function HojaCuando({
   onCambio,
   onCerrar,
   titulo = "¿Cuándo lo toma?",
+  conIntervalo = false,
 }: {
   abierto: boolean;
   valor: CuandoForm;
   onCambio: (cuando: CuandoForm) => void;
   onCerrar: () => void;
   titulo?: string;
+  /** Ofrecer "Cada cierto tiempo" (medicamentos; los monitoreos no lo tienen). */
+  conIntervalo?: boolean;
 }) {
   const [algunos, setAlgunos] = useState(false);
-  const mostrarDias = algunos || valor.dias.length > 0;
+  const cada = conIntervalo ? valor.cada ?? null : null;
+  const mostrarDias = !cada && (algunos || valor.dias.length > 0);
 
   return (
     <Hoja abierto={abierto} onCerrar={onCerrar}>
@@ -137,16 +142,35 @@ export function HojaCuando({
           type="button"
           onClick={() => {
             setAlgunos(false);
-            onCambio({ ...valor, dias: [] });
+            onCambio({ ...valor, dias: [], cada: null });
           }}
-          className={cn("rounded-full px-[17px] py-[11px] text-[13.5px]", claseOpcion(!mostrarDias))}
+          className={cn("rounded-full px-[17px] py-[11px] text-[13.5px]", claseOpcion(!mostrarDias && !cada))}
         >
           Todos los días
         </button>
-        <button type="button" onClick={() => setAlgunos(true)} className={cn("rounded-full px-[17px] py-[11px] text-[13.5px]", claseOpcion(mostrarDias))}>
+        <button
+          type="button"
+          onClick={() => {
+            setAlgunos(true);
+            if (cada) onCambio({ ...valor, cada: null });
+          }}
+          className={cn("rounded-full px-[17px] py-[11px] text-[13.5px]", claseOpcion(mostrarDias))}
+        >
           Algunos días
         </button>
       </div>
+      {conIntervalo && (
+        <button
+          type="button"
+          onClick={() => {
+            if (!cada) onCambio({ ...valor, dias: [], cada: { cantidad: 1, unidad: "meses", desde: fechaHoyAR() } });
+          }}
+          className={cn("mt-2 rounded-full px-[17px] py-[11px] text-[13.5px]", claseOpcion(!!cada))}
+        >
+          Cada cierto tiempo
+        </button>
+      )}
+      {cada && <CamposIntervalo valor={cada} onCambio={(nuevo) => onCambio({ ...valor, dias: [], cada: nuevo })} />}
       {mostrarDias && (
         <div className="mt-3 grid grid-cols-7 gap-1.5">
           {DIAS_CUANDO.map((d) => (
@@ -191,6 +215,69 @@ export function HojaCuando({
         Listo
       </button>
     </Hoja>
+  );
+}
+
+const UNIDADES: { valor: UnidadIntervalo; uno: string; varios: string }[] = [
+  { valor: "dias", uno: "Día", varios: "Días" },
+  { valor: "semanas", uno: "Semana", varios: "Semanas" },
+  { valor: "meses", uno: "Mes", varios: "Meses" },
+];
+
+const CLASE_PASO = "flex size-11 items-center justify-center rounded-full bg-card text-[20px] font-extrabold shadow-item disabled:opacity-40";
+
+/** "Cada [N] [días|semanas|meses]" + la fecha de la primera toma (vitamina D cada 2 meses). */
+function CamposIntervalo({
+  valor,
+  onCambio,
+}: {
+  valor: { cantidad: number; unidad: UnidadIntervalo; desde: string };
+  onCambio: (v: { cantidad: number; unidad: UnidadIntervalo; desde: string }) => void;
+}) {
+  const cambiarCantidad = (n: number) => onCambio({ ...valor, cantidad: Math.min(INTERVALO_MAXIMO, Math.max(1, n)) });
+  return (
+    <div className="mt-3 flex flex-col gap-3 rounded-[var(--radius-item)] bg-canvas p-3.5">
+      <div className="flex items-center gap-3">
+        <span className="text-[14px] font-bold">Cada</span>
+        <button type="button" aria-label="Menos" disabled={valor.cantidad <= 1} onClick={() => cambiarCantidad(valor.cantidad - 1)} className={CLASE_PASO}>
+          −
+        </button>
+        <span aria-live="polite" className="min-w-8 text-center font-heading text-[20px] font-extrabold">
+          {valor.cantidad}
+        </span>
+        <button
+          type="button"
+          aria-label="Más"
+          disabled={valor.cantidad >= INTERVALO_MAXIMO}
+          onClick={() => cambiarCantidad(valor.cantidad + 1)}
+          className={CLASE_PASO}
+        >
+          +
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {UNIDADES.map((u) => (
+          <button
+            key={u.valor}
+            type="button"
+            aria-pressed={valor.unidad === u.valor}
+            onClick={() => onCambio({ ...valor, unidad: u.valor })}
+            className={cn("rounded-full px-[17px] py-[11px] text-[13.5px]", claseOpcion(valor.unidad === u.valor))}
+          >
+            {valor.cantidad === 1 ? u.uno : u.varios}
+          </button>
+        ))}
+      </div>
+      <label className="flex flex-col gap-1.5">
+        <span className="eyebrow text-subtle">Primera toma</span>
+        <input
+          type="date"
+          value={valor.desde}
+          onChange={(e) => e.target.value && onCambio({ ...valor, desde: e.target.value })}
+          className="w-full rounded-full border border-foreground/10 bg-card px-[18px] py-[13px] text-[14.5px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        />
+      </label>
+    </div>
   );
 }
 

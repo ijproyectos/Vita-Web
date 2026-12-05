@@ -54,7 +54,7 @@ export {
   filtrarDosisDeAyerVencidas,
   horaEnAR,
 } from "./fechas";
-import { tocaEnFecha } from "./frecuencia";
+import { normalizarIntervalo, tocaEnFecha } from "./frecuencia";
 import {
   FIN_VENTANA_MEDIANOCHE,
   diasDeAdherencia,
@@ -221,6 +221,16 @@ function faltaColumnaIndicacion(error: { code?: string; message?: string }): boo
   const message = error.message ?? "";
   return /indicacion/i.test(message) && (error.code === "42703" || error.code === "PGRST204" || /column/i.test(message));
 }
+
+// Falta `intervalo_cantidad` / `intervalo_unidad` (migración 066 sin aplicar).
+// Un "cada cierto tiempo" NO se guarda sin ellas: guardarlo como "todos los
+// días" haría avisar una toma que no corresponde.
+function faltaColumnaIntervalo(error: { code?: string; message?: string }): boolean {
+  return /intervalo_/i.test(error.message ?? "") && (error.code === "42703" || error.code === "PGRST204");
+}
+
+const MENSAJE_INTERVALO_INVALIDO = "Revisá «cada cierto tiempo»: cada cuánto (de 1 a 365) y desde qué fecha.";
+const MENSAJE_SIN_INTERVALO = "Todavía no se puede guardar un remedio «cada cierto tiempo». Probá más tarde.";
 
 function faltaColumnaPlan(error: { code?: string; message?: string }): boolean {
   return /forma|cantidad_por_toma|fecha_fin/i.test(error.message ?? "") && (error.code === "42703" || error.code === "PGRST204");
@@ -450,7 +460,10 @@ export async function agregarMultiMomento(
     : (datos.momentos ?? []).map((m) => ({ hora: HORA_POR_MOMENTO[m], momento: m, ...columnasComidaPlan(datos) }));
   if (plan.length === 0) throw new Error("Falta al menos un horario.");
   const forma = normalizarForma(datos.forma);
-  const dias = normalizarDias(datos.diasRecurrentes);
+  const intervalo = normalizarIntervalo(datos.intervalo);
+  if (datos.intervalo && !intervalo) throw new ErrorEntradaMedicamento(MENSAJE_INTERVALO_INVALIDO);
+  // Con intervalo los días de la semana no cuentan (frecuencia.ts).
+  const dias = intervalo ? [] : normalizarDias(datos.diasRecurrentes);
   const fechaFin = normalizarFechaFin(datos.fechaFin, fechaDeHoy());
   await verificarHorariosDisponibles(supabase, usuarioId, plan.map((t) => ({ nombre: datos.nombre, horaProgramada: t.hora, diasRecurrentes: dias })));
 
@@ -473,6 +486,10 @@ export async function agregarMultiMomento(
     dias_recurrentes: dias,
     ...(datos.forma !== undefined ? { forma } : {}),
     ...(fechaFin ? { fecha_fin: fechaFin } : {}),
+    // Solo si hay: un alta común no depende de que exista la 066.
+    ...(intervalo
+      ? { intervalo_cantidad: intervalo.cantidad, intervalo_unidad: intervalo.unidad, fecha_inicio: intervalo.desde }
+      : {}),
     ...columnaCantidad(toma.cantidad, forma, true),
     frecuencia: datos.frecuencia ?? null,
     con_comida: toma.conComida,
@@ -483,6 +500,7 @@ export async function agregarMultiMomento(
 
   let aInsertar: Record<string, unknown>[] = filas;
   let { data, error } = await supabase.from("medicamentos").insert(aInsertar).select();
+  if (error && intervalo && faltaColumnaIntervalo(error)) throw new ErrorEntradaMedicamento(MENSAJE_SIN_INTERVALO);
   if (error && droga && faltaColumnaDroga(error)) {
     aInsertar = filas.map((f) => sinColumnaDroga(f, datosCrudos.nombre.trim()));
     ({ data, error } = await supabase.from("medicamentos").insert(aInsertar).select());
@@ -639,9 +657,15 @@ export async function actualizarGrupo(
   const idsTomas = tomas.flatMap((t) => t.id ? [t.id] : []);
   if (new Set(idsTomas).size !== idsTomas.length) throw new Error("Ese horario está repetido en la edición.");
   const filaPorId = new Map(filas.map((f) => [f.id, f]));
-  const dias = datos.diasRecurrentes === undefined ? undefined : normalizarDias(datos.diasRecurrentes);
+  let dias = datos.diasRecurrentes === undefined ? undefined : normalizarDias(datos.diasRecurrentes);
   const forma = datos.forma === undefined ? undefined : normalizarForma(datos.forma);
   const fechaFin = datos.fechaFin === undefined ? undefined : normalizarFechaFin(datos.fechaFin, fechaDeHoy(), filas[0].fecha_fin);
+  // "Cada cierto tiempo" (066). undefined = no tocar; null = volver a días de la semana.
+  const hayColumnasIntervalo = "intervalo_cantidad" in filas[0];
+  const intervalo = datos.intervalo === undefined ? undefined : normalizarIntervalo(datos.intervalo);
+  if (datos.intervalo && !intervalo) throw new ErrorEntradaMedicamento(MENSAJE_INTERVALO_INVALIDO);
+  if (intervalo && !hayColumnasIntervalo) throw new ErrorEntradaMedicamento(MENSAJE_SIN_INTERVALO);
+  if (intervalo) dias = [];
   // Con la migración 052 la fila trae estas columnas; sin ella solo se envían valores
   // que no son los de siempre, para que el guardado falle en vez de perderlos.
   const hayColumnas = "forma" in filas[0];
@@ -675,6 +699,11 @@ export async function actualizarGrupo(
   if (dias !== undefined) compartido.dias_recurrentes = dias;
   if (forma !== undefined && (hayColumnas || forma !== "pastilla")) compartido.forma = forma;
   if (fechaFin !== undefined && (hayColumnas || fechaFin)) compartido.fecha_fin = fechaFin;
+  if (intervalo !== undefined && hayColumnasIntervalo) {
+    compartido.intervalo_cantidad = intervalo?.cantidad ?? null;
+    compartido.intervalo_unidad = intervalo?.unidad ?? null;
+    if (intervalo) compartido.fecha_inicio = intervalo.desde;
+  }
   // Sin la migración 056 la fila no trae `droga`: no se manda (ver faltaColumnaDroga).
   if (droga !== undefined && hayColumnaDroga) compartido.droga = droga;
   const ahora = new Date().toISOString();

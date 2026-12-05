@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diaSemanaDeFecha, intervaloDe, proximaFecha, textoIntervalo, tocaEnFecha, tomasPorDia } from "./frecuencia";
+import { diaSemanaDeFecha, intervaloDe, normalizarIntervalo, proximaFecha, resumenIntervalo, textoIntervalo, textoIntervaloDesde, tocaEnFecha, tomasPorDia } from "./frecuencia";
 
 const cada = (cantidad: number, unidad: string, desde: string, extra: object = {}) => ({
   dias_recurrentes: [],
@@ -101,5 +101,33 @@ describe("tomasPorDia y textoIntervalo", () => {
     expect(textoIntervalo(cada(2, "meses", "2026-01-01"))).toBe("Cada 2 meses");
     expect(textoIntervalo(cada(1, "semanas", "2026-01-01"))).toBe("Cada semana");
     expect(textoIntervalo({ dias_recurrentes: [] })).toBeNull();
+  });
+});
+
+describe("normalizarIntervalo", () => {
+  it("acepta lo válido (también la cantidad como texto del formulario)", () => {
+    expect(normalizarIntervalo({ cantidad: "2", unidad: "meses", desde: "2026-03-15" })).toEqual({ cantidad: 2, unidad: "meses", desde: "2026-03-15" });
+  });
+  it("rechaza lo raro", () => {
+    expect(normalizarIntervalo(null)).toBeNull();
+    expect(normalizarIntervalo({ cantidad: 0, unidad: "meses", desde: "2026-03-15" })).toBeNull();
+    expect(normalizarIntervalo({ cantidad: 366, unidad: "dias", desde: "2026-03-15" })).toBeNull();
+    expect(normalizarIntervalo({ cantidad: 2, unidad: "años", desde: "2026-03-15" })).toBeNull();
+    expect(normalizarIntervalo({ cantidad: 2, unidad: "meses", desde: "2026-02-30" })).toBeNull();
+    expect(normalizarIntervalo({ cantidad: 2, unidad: "meses", desde: "" })).toBeNull();
+  });
+  it("texto con el desde", () => {
+    expect(textoIntervaloDesde({ cantidad: 2, unidad: "meses", desde: "2026-03-15" })).toBe("Cada 2 meses desde el 15/03");
+  });
+});
+
+describe("resumenIntervalo", () => {
+  const m = { dias_recurrentes: [], fecha_inicio: "2026-03-15", intervalo_cantidad: 2, intervalo_unidad: "meses" };
+  it("dice cada cuánto y la próxima", () => {
+    expect(resumenIntervalo(m, "2026-06-01")).toBe("Cada 2 meses · próxima: 15 jul");
+    expect(resumenIntervalo(m, "2026-07-15")).toBe("Cada 2 meses · próxima: hoy");
+    expect(resumenIntervalo(m, "2026-07-14")).toBe("Cada 2 meses · próxima: mañana");
+    expect(resumenIntervalo(m, "2026-12-01")).toBe("Cada 2 meses · próxima: 15 ene 2027");
+    expect(resumenIntervalo({ dias_recurrentes: [] }, "2026-06-01")).toBeNull();
   });
 });

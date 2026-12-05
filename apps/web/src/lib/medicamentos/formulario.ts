@@ -4,6 +4,7 @@ import { ErrorEntradaMedicamento } from "./duplicados";
 import { fechaValida } from "./cuando";
 import { CANTIDAD_MAXIMA, esForma, type FormaMedicamento } from "./forma";
 import { DIAS_SEMANA, type ConComida, type DiaSemana } from "./tipos";
+import type { IntervaloEntrada } from "./frecuencia";
 
 // Lectura de las tomas que manda el formulario de medicamento (alta propia y
 // del cuidador): campos `tomaHora`, `tomaComida` y `tomaIndicacion` en tríos, en el mismo orden.
@@ -53,12 +54,23 @@ export function leerTomas(formData: FormData): ({ hora: string; cantidad?: numbe
 }
 
 /** Campos "¿Cuándo lo toma?" y forma, sin validar: los valida el núcleo. */
-export function leerPlanMedicamento(formData: FormData): { forma: string; diasRecurrentes: string[]; fechaFin: string | null; droga: string | null } {
+export function leerPlanMedicamento(formData: FormData): {
+  forma: string;
+  diasRecurrentes: string[];
+  fechaFin: string | null;
+  droga: string | null;
+  intervalo: IntervaloEntrada | null;
+} {
+  const cantidad = String(formData.get("intervaloCantidad") ?? "");
   return {
     droga: String(formData.get("droga") ?? "").trim() || null,
     forma: String(formData.get("forma") ?? "pastilla"),
     diasRecurrentes: formData.getAll("dia").map(String),
     fechaFin: String(formData.get("fechaFin") ?? "") || null,
+    // "Cada cierto tiempo" (066): solo si vino; el núcleo lo valida.
+    intervalo: cantidad
+      ? { cantidad, unidad: String(formData.get("intervaloUnidad") ?? ""), desde: String(formData.get("intervaloDesde") ?? "") }
+      : null,
   };
 }
 

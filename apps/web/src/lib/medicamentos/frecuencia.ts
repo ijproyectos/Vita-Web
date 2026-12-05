@@ -124,3 +124,49 @@ export function textoIntervalo(m: ReglaToma): string | null {
   const [uno, varios] = NOMBRE_UNIDAD[iv.unidad];
   return iv.cantidad === 1 ? `Cada ${uno}` : `Cada ${iv.cantidad} ${varios}`;
 }
+
+export const INTERVALO_MAXIMO = 365;
+
+/** Lo que llega del formulario o del chat para "cada cierto tiempo". */
+export type IntervaloEntrada = { cantidad: unknown; unidad: unknown; desde: unknown };
+
+/**
+ * Intervalo válido para guardar, o null si no hay (o no se entiende).
+ * Cantidad entera 1..365, unidad conocida y "desde" una fecha real.
+ */
+export function normalizarIntervalo(entrada: IntervaloEntrada | null | undefined): Intervalo | null {
+  if (!entrada) return null;
+  const cantidad = typeof entrada.cantidad === "string" ? Number(entrada.cantidad) : entrada.cantidad;
+  if (typeof cantidad !== "number" || !Number.isInteger(cantidad) || cantidad < 1 || cantidad > INTERVALO_MAXIMO) return null;
+  if (!UNIDADES_INTERVALO.includes(entrada.unidad as UnidadIntervalo)) return null;
+  if (typeof entrada.desde !== "string" || !FECHA.test(entrada.desde)) return null;
+  const [a, m, d] = partes(entrada.desde);
+  const f = new Date(Date.UTC(a, m - 1, d));
+  if (f.getUTCFullYear() !== a || f.getUTCMonth() !== m - 1 || f.getUTCDate() !== d) return null;
+  return { cantidad, unidad: entrada.unidad as UnidadIntervalo, desde: entrada.desde };
+}
+
+/** "Cada 2 meses desde el 15/03" (para el resumen del formulario). */
+export function textoIntervaloDesde(iv: Intervalo): string {
+  const base = textoIntervalo({ intervalo_cantidad: iv.cantidad, intervalo_unidad: iv.unidad, fecha_inicio: iv.desde })!;
+  return `${base} desde el ${iv.desde.slice(8, 10)}/${iv.desde.slice(5, 7)}`;
+}
+
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+/** "hoy", "mañana" o "15 may" (año solo si no es el de `hoy`). */
+export function fechaCercana(fecha: string, hoy: string): string {
+  const dif = diasEntreFechas(hoy, fecha);
+  if (dif === 0) return "hoy";
+  if (dif === 1) return "mañana";
+  const [a, m, d] = partes(fecha);
+  return `${d} ${MESES_CORTOS[m - 1]}${a !== partes(hoy)[0] ? ` ${a}` : ""}`;
+}
+
+/** "Cada 2 meses · próxima: 15 may"; null si no es "cada cierto tiempo". */
+export function resumenIntervalo(m: ReglaToma, hoy: string): string | null {
+  const texto = textoIntervalo(m);
+  if (!texto) return null;
+  const proxima = proximaFecha(m, hoy);
+  return proxima ? `${texto} · próxima: ${fechaCercana(proxima, hoy)}` : texto;
+}

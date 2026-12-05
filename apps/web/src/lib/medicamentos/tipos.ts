@@ -2,6 +2,7 @@ import type { FormaMedicamento } from "./forma";
 export type MomentoDia = "mañana" | "mediodia" | "tarde" | "noche";
 
 import type { IndicacionComida } from "./comidas";
+import type { IntervaloEntrada } from "./frecuencia";
 
 export type ConComida = "antes" | "con" | "despues" | "no-importa";
 
@@ -129,6 +130,8 @@ export type DatosNuevoMedicamentoMultiMomento = {
   forma?: string;
   diasRecurrentes?: string[];
   fechaFin?: string | null;
+  /** Migración 066: "cada cierto tiempo" (con él, `diasRecurrentes` no se usa). */
+  intervalo?: IntervaloEntrada | null;
   frecuencia?: string | null;
   conComida?: ConComida;
   indicacion?: IndicacionComida | null;
@@ -220,5 +223,7 @@ export type DatosActualizarGrupo = {
   forma?: string;
   diasRecurrentes?: string[];
   fechaFin?: string | null;
+  /** Migración 066. undefined = no tocar; null = volver a días de la semana. */
+  intervalo?: IntervaloEntrada | null;
   tomas: TomaEditada[];
 };

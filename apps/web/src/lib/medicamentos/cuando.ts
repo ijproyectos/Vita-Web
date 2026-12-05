@@ -1,4 +1,5 @@
 import type { DiaSemana } from "./tipos";
+import { intervaloDe, textoIntervaloDesde, type Intervalo } from "./frecuencia";
 import { fechaEnAR } from "@/lib/tiempo-ar";
 
 // "¿Cuándo lo toma?" (V7): días de la semana y hasta cuándo. Las fechas son
@@ -25,7 +26,8 @@ export const DIAS_CUANDO: { dia: DiaSemana; letra: string; corto: string }[] = [
   { dia: "domingo", letra: "D", corto: "Dom" },
 ];
 
-export type CuandoForm = { dias: DiaSemana[]; hasta: HastaCuando; fechaElegida: string };
+/** `cada` (066): "cada cierto tiempo"; con él, `dias` no se usa. Solo medicamentos (no monitoreos). */
+export type CuandoForm = { dias: DiaSemana[]; hasta: HastaCuando; fechaElegida: string; cada?: Intervalo | null };
 
 export const CUANDO_INICIAL: CuandoForm = { dias: [], hasta: "siempre", fechaElegida: "" };
 
@@ -42,6 +44,21 @@ function ddmm(fecha: string): string {
   return `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`;
 }
 
+/** Las columnas del intervalo a partir del formulario (para la regla y el consumo diario). */
+export function reglaDeCuando(cuando: Pick<CuandoForm, "cada">): {
+  intervalo_cantidad: number | null;
+  intervalo_unidad: string | null;
+  fecha_inicio: string | null;
+} {
+  const c = cuando.cada;
+  return { intervalo_cantidad: c?.cantidad ?? null, intervalo_unidad: c?.unidad ?? null, fecha_inicio: c?.desde ?? null };
+}
+
+/** El "cada cierto tiempo" guardado de un medicamento, para abrir la edición. */
+export function cadaDeMedicamento(m: { intervalo_cantidad?: number | null; intervalo_unidad?: string | null; fecha_inicio?: string | null }): Intervalo | null {
+  return intervaloDe(m);
+}
+
 /** Último día de tratamiento (inclusive), o null si no tiene fin. */
 export function fechaFinDe(cuando: Pick<CuandoForm, "hasta" | "fechaElegida">, hoy: string): string | null {
   if (cuando.hasta === "siempre") return null;
@@ -51,7 +68,7 @@ export function fechaFinDe(cuando: Pick<CuandoForm, "hasta" | "fechaElegida">, h
 
 export function resumenCuando(cuando: CuandoForm, hoy: string): string {
   const orden = DIAS_CUANDO.filter((d) => cuando.dias.includes(d.dia)).map((d) => d.corto);
-  const dias = orden.length === 0 ? "Todos los días" : orden.join(" · ");
+  const dias = cuando.cada ? textoIntervaloDesde(cuando.cada) : orden.length === 0 ? "Todos los días" : orden.join(" · ");
   const fin = fechaFinDe(cuando, hoy);
   let hasta: string;
   if (cuando.hasta === "siempre") hasta = "sin fecha de fin";

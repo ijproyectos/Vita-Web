@@ -68,7 +68,15 @@ describe("plan del medicamento", () => {
     fd.append("dia", "lunes");
     fd.append("fechaFin", "2026-11-15");
     expect(leerTomas(fd).map((t) => t.cantidad)).toEqual([0.5, 1]);
-    expect(leerPlanMedicamento(fd)).toEqual({ droga: null, forma: "pastilla", diasRecurrentes: ["lunes"], fechaFin: "2026-11-15" });
+    expect(leerPlanMedicamento(fd)).toEqual({ droga: null, forma: "pastilla", diasRecurrentes: ["lunes"], fechaFin: "2026-11-15", intervalo: null });
+  });
+
+  it("lee el intervalo (cada cierto tiempo) si vino", () => {
+    const fd = form(["09:00"], ["con"]);
+    fd.append("intervaloCantidad", "2");
+    fd.append("intervaloUnidad", "meses");
+    fd.append("intervaloDesde", "2026-03-15");
+    expect(leerPlanMedicamento(fd).intervalo).toEqual({ cantidad: "2", unidad: "meses", desde: "2026-03-15" });
   });
 
   it("lee la droga sin espacios de más", () => {
