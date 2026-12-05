@@ -5,6 +5,7 @@
 // Sin `server-only`: lo usan el cron, las pantallas y los tests.
 
 import { consumoDeToma, esForma } from "@/lib/medicamentos/forma";
+import { tocaEnFecha, tomasPorDia } from "@/lib/medicamentos/frecuencia";
 import { normalizarLlevar } from "@/lib/turnos/tipos";
 import { fechaEnAR } from "@/lib/tiempo-ar";
 import {
@@ -32,8 +33,6 @@ import type { DatosPersonaObs, MedicamentoObs, ObservacionNueva } from "./tipos"
 // --- Fechas (calendario de Argentina; sin horario de verano, un día son 24 h exactas) ----------------------------
 
 const DIAS_SEMANA = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
-// `dias_recurrentes` va sin tildes.
-const DIAS_SIN_TILDE = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"];
 
 function aUTC(fecha: string): number {
   const [a, m, d] = fecha.split("-").map(Number);
@@ -113,12 +112,9 @@ function vigenteHasta(hoy: string): string {
 
 // --- Dosis programadas -------------------------------------------------------------------------------------------
 
-/** ¿La toma de `m` estaba programada ese día? Día de la semana, alta y fin del tratamiento. */
+/** ¿La toma de `m` estaba programada ese día? Alta + la regla única (`tocaEnFecha`: días, intervalo y fin). */
 function programadaEn(m: MedicamentoObs, fecha: string): boolean {
-  if (m.dias_recurrentes.length > 0 && !m.dias_recurrentes.includes(DIAS_SIN_TILDE[indiceDia(fecha)])) return false;
-  if (fechaDeInstante(m.created_at) > fecha) return false;
-  if (m.fecha_fin && fecha > m.fecha_fin.slice(0, 10)) return false;
-  return true;
+  return fechaDeInstante(m.created_at) <= fecha && tocaEnFecha(m, fecha);
 }
 
 /** Fechas "con marca" (tomada o "No la tomé"), por medicamento. */
@@ -136,8 +132,7 @@ function consumoPorToma(m: MedicamentoObs, pastillasPorToma: number): number {
 }
 
 function consumoDiario(m: MedicamentoObs, pastillasPorToma: number): number {
-  const frecuencia = m.dias_recurrentes.length === 0 ? 1 : Math.min(7, m.dias_recurrentes.length) / 7;
-  return consumoPorToma(m, pastillasPorToma) * frecuencia;
+  return consumoPorToma(m, pastillasPorToma) * tomasPorDia(m);
 }
 
 export function reglaStockBajoDias(d: DatosPersonaObs): ObservacionNueva[] {

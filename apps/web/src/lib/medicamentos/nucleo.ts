@@ -10,7 +10,6 @@ import type {
   DatosActualizarHorario,
   DatosNuevoMedicamento,
   DatosNuevoMedicamentoMultiMomento,
-  DiaSemana,
   Medicamento,
   MedicamentoConToma,
   ResumenAdherencia,
@@ -29,7 +28,6 @@ import {
   type HorarioMedicamento,
 } from "./duplicados";
 import { ajustarStockDeToma, buscarInventarioId } from "@/lib/inventario/nucleo";
-import { vigenteEnFecha } from "./cuando";
 import type { FormaMedicamento } from "./forma";
 import { normalizarCantidad, normalizarDias, normalizarFechaFin, normalizarForma } from "./formulario";
 import { claveMedicamento, separarDosis } from "@/lib/inventario/tipos";
@@ -56,19 +54,15 @@ export {
   filtrarDosisDeAyerVencidas,
   horaEnAR,
 } from "./fechas";
+import { tocaEnFecha } from "./frecuencia";
 import {
   FIN_VENTANA_MEDIANOCHE,
-  diaSemanaDe,
   diasDeAdherencia,
   fechaAyerEnAR,
   fechaDeTomaEnAR,
   filtrarDosisDeAyerVencidas,
   horaEnAR,
 } from "./fechas";
-
-function diaDeHoy(): DiaSemana {
-  return diaSemanaDe(new Date());
-}
 
 /**
  * Fecha "YYYY-MM-DD" de pared en Argentina: "el día de la dosis" para el
@@ -117,10 +111,7 @@ export async function listarVencidasDeAyer(
 }
 
 export function aplicaHoy(medicamento: Medicamento): boolean {
-  return (
-    vigenteEnFecha(medicamento, fechaDeHoy()) &&
-    (medicamento.dias_recurrentes.length === 0 || medicamento.dias_recurrentes.includes(diaDeHoy()))
-  );
+  return tocaEnFecha(medicamento, fechaDeHoy());
 }
 
 export async function listarTodos(
@@ -1017,14 +1008,10 @@ export async function calcularAdherencia(
   let rachaDias = 0;
   let rachaRota = false;
 
-  for (const { fecha: fechaStr, dia: diaSemana } of diasVentana) {
+  for (const { fecha: fechaStr } of diasVentana) {
     const tomadosHoy = tomasPorFecha.get(fechaStr) ?? new Set<string>();
 
-    const esperadosHoy = medicamentos.filter(
-      (m) =>
-        vigenteEnFecha(m, fechaStr) &&
-        (m.dias_recurrentes.length === 0 || m.dias_recurrentes.includes(diaSemana))
-    );
+    const esperadosHoy = medicamentos.filter((m) => tocaEnFecha(m, fechaStr));
 
     for (const m of esperadosHoy) {
       const stat = porMedicamento.get(m.id)!;

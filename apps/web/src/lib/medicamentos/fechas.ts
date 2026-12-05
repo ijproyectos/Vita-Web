@@ -2,7 +2,7 @@
 // PURO (sin base de datos ni `server-only`): separado de nucleo.ts, que lo
 // re-exporta con los mismos nombres, así ningún import de la app cambió.
 import type { DiaSemana, Medicamento } from "./tipos";
-import { vigenteEnFecha } from "./cuando";
+import { tocaEnFecha, type ReglaToma } from "./frecuencia";
 import { fechaEnAR } from "@/lib/tiempo-ar";
 
 const DIAS_POR_INDICE: DiaSemana[] = [
@@ -115,7 +115,11 @@ export function fechaAyerEnAR(fecha: Date = new Date()): string {
   return fechaEnAR(new Date(fecha.getTime() - 24 * 60 * 60 * 1000));
 }
 
-/** ¿El medicamento aplica el día de la semana (AR) de `dia`? Sin días = todos. */
+/**
+ * ¿El medicamento aplica el día de la semana (AR) de `dia`? Sin días = todos.
+ * OJO: solo mira días de la semana; para saber si toca una FECHA (incluye
+ * "cada cierto tiempo" y fecha de fin) usar `tocaEnFecha` (frecuencia.ts).
+ */
 export function aplicaEnDia(medicamento: Pick<Medicamento, "dias_recurrentes">, dia: DiaSemana): boolean {
   return medicamento.dias_recurrentes.length === 0 || medicamento.dias_recurrentes.includes(dia);
 }
@@ -129,7 +133,7 @@ export function aplicaEnDia(medicamento: Pick<Medicamento, "dias_recurrentes">, 
  * medianoche sin indicar la fecha de la dosis): `marcarTomado` graba la fecha
  * AR de la dosis.
  */
-export function filtrarDosisDeAyerVencidas<T extends Pick<Medicamento, "hora_programada" | "dias_recurrentes" | "fecha_fin"> & { id: string }>(
+export function filtrarDosisDeAyerVencidas<T extends Pick<Medicamento, "hora_programada" | "dias_recurrentes" | "fecha_fin"> & ReglaToma & { id: string }>(
   meds: T[],
   tomadas: Set<string>,
   ahora: Date,
@@ -137,12 +141,10 @@ export function filtrarDosisDeAyerVencidas<T extends Pick<Medicamento, "hora_pro
 ): T[] {
   const horaAhora = horaEnAR(ahora);
   if (horaAhora >= FIN_VENTANA_MEDIANOCHE) return [];
-  const diaAyer = diaSemanaDe(new Date(ahora.getTime() - 24 * 60 * 60 * 1000));
   const fechaAyer = fechaAyerEnAR(ahora);
   return meds.filter(
     (m) =>
-      aplicaEnDia(m, diaAyer) &&
-      vigenteEnFecha(m, fechaAyer) &&
+      tocaEnFecha(m, fechaAyer) &&
       !tomadas.has(m.id) &&
       esDosisDeAyerVencida(m.hora_programada, horaAhora, minutosGracia)
   );

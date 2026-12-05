@@ -58,6 +58,12 @@ export type Medicamento = {
   fecha_fin?: string | null;
   /** Migración 056: droga (genérico) aparte del nombre que la persona conoce. */
   droga?: string | null;
+  /**
+   * Migración 066: "cada cierto tiempo" (cada N días/semanas/meses desde
+   * `fecha_inicio`). null o ausente = por días de la semana. Ver frecuencia.ts.
+   */
+  intervalo_cantidad?: number | null;
+  intervalo_unidad?: string | null;
 };
 
 /** Una toma registrada (fila de `medicamentos_tomas`) para el historial y la semana del detalle. */

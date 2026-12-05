@@ -7,7 +7,7 @@
 // AR (ver `fechaEnAR` en lib/medicamentos/nucleo.ts); por eso "hoy" del
 // calendario es el día AR, igual que en `listarHoy`.
 
-import { vigenteEnFecha } from "@/lib/medicamentos/cuando";
+import { tocaEnFecha } from "@/lib/medicamentos/frecuencia";
 import { textoDosis, type DiaSemana, type Medicamento, type TomaRegistrada } from "@/lib/medicamentos/tipos";
 
 export const DIAS_CALENDARIO = 35;
@@ -60,15 +60,9 @@ export function inicioCalendario(hoy: string): string {
   return sumarDias(hoy, -(dow + 28));
 }
 
-/** Medicamentos que corresponden ese día (creados hasta ese día + días de la semana). */
+/** Medicamentos que corresponden ese día (creados hasta ese día + la regla de `tocaEnFecha`). */
 export function esperadosEn(meds: Medicamento[], fecha: string): Medicamento[] {
-  const dia = diaDeSemana(fecha);
-  return meds.filter(
-    (m) =>
-      (m.fecha_inicio ?? m.created_at).slice(0, 10) <= fecha &&
-      vigenteEnFecha(m, fecha) &&
-      (m.dias_recurrentes.length === 0 || m.dias_recurrentes.includes(dia))
-  );
+  return meds.filter((m) => (m.fecha_inicio ?? m.created_at).slice(0, 10) <= fecha && tocaEnFecha(m, fecha));
 }
 
 function horaAR(iso: string): string {

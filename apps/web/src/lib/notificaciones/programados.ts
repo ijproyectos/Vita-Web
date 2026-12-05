@@ -1,6 +1,7 @@
 import "server-only";
 
-import { sinTratamientoTerminado, vigenteEnFecha } from "@/lib/medicamentos/cuando";
+import { sinTratamientoTerminado } from "@/lib/medicamentos/cuando";
+import { tocaEnFecha, type ReglaToma } from "@/lib/medicamentos/frecuencia";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { diaSemanaDe, fechaEnAR, horaEnAR, idsOmitidas } from "@/lib/medicamentos/nucleo";
@@ -95,7 +96,7 @@ export type ResumenProgramados = {
   errorCumpleanos?: string;
 };
 
-type FilaMedicamento = {
+type FilaMedicamento = ReglaToma & {
   id: string;
   forma?: string;
   usuario_id: string;
@@ -130,11 +131,6 @@ async function tomadasHoyAR(admin: Cliente, medicamentoIds: string[], hoyAR: str
   if (error) throw new Error(`No se pudieron leer las tomas: ${error.message}`);
   for (const t of (data ?? []) as { medicamento_id: string }[]) tomadas.add(t.medicamento_id);
   return tomadas;
-}
-
-function aplicaHoy(m: FilaMedicamento, dia: DiaSemana): boolean {
-  const dias = m.dias_recurrentes ?? [];
-  return dias.length === 0 || dias.includes(dia);
 }
 
 function conDatosDosis(m: FilaMedicamento, fechaAR: string) {
@@ -184,7 +180,7 @@ export async function procesarAvisosProgramados(admin: Cliente, ahora: Date = ne
   if (errorMeds) throw new Error(`No se pudieron leer los medicamentos: ${errorMeds.message}`);
   const medicamentos = (medsData ?? []) as FilaMedicamento[];
   const medPorId = new Map(medicamentos.map((m) => [m.id, m]));
-  const deHoy = medicamentos.filter((m) => aplicaHoy(m, diaHoy) && vigenteEnFecha(m, hoyAR));
+  const deHoy = medicamentos.filter((m) => tocaEnFecha(m, hoyAR));
 
   const { data: posData } = await admin.from("posposiciones").select("id, medicamento_id, usuario_id, fecha, hasta").eq("fecha", hoyAR);
   const posposiciones = (posData ?? []) as FilaPosposicion[];

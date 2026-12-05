@@ -1,6 +1,7 @@
 import "server-only";
 import { fechaHoyAR, vigenteEnFecha } from "@/lib/medicamentos/cuando";
 import { consumoDeToma, type FormaMedicamento } from "@/lib/medicamentos/forma";
+import { tomasPorDia, type ReglaToma } from "@/lib/medicamentos/frecuencia";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -39,7 +40,7 @@ export type GrupoMedicamento = {
   inventario: Inventario | null;
 };
 
-type FilaMed = {
+type FilaMed = ReglaToma & {
   id: string;
   nombre: string;
   dosis: string | null;
@@ -124,10 +125,10 @@ export async function listarGrupos(supabase: Cliente, usuarioId: string): Promis
       grupos.set(clave, grupo);
     }
     grupo.medicamentoIds.push(fila.id);
-    const dias = fila.dias_recurrentes?.length ?? 0;
     const vigente = vigenteEnFecha(fila, hoy);
     if (vigente) grupo.terminado = false;
-    const veces = !vigente ? 0 : dias === 0 ? 1 : dias / 7;
+    // Promedio de tomas por día: días de la semana o "cada cierto tiempo" (frecuencia.ts).
+    const veces = !vigente ? 0 : tomasPorDia(fila);
     if (fila.cantidad_por_toma != null) {
       grupo.usaCantidadPorToma = true;
       grupo.consumoPropioPorDia = (grupo.consumoPropioPorDia ?? 0) + veces * consumoDeToma(fila.forma ?? "pastilla", fila.cantidad_por_toma);
