@@ -1,12 +1,12 @@
 import "server-only";
 
 import Anthropic from "@anthropic-ai/sdk";
-import { z } from "zod";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { TIPO_PDF, type DatosExtraidos } from "./tipos";
 import { registrarUsoIA, verificarLimiteDiario } from "@/lib/uso-ia/nucleo";
 import { MODELO_IA } from "@/lib/ai/modelo";
 import { esPdfProtegido } from "./texto-pdf-logica";
+import { aDatosExtraidos, EstudioCortoSchema, TOPE_RESPUESTA_ESTUDIO } from "./formato-extraccion";
 import { textoDePdf } from "./texto-pdf";
 
 // Único punto de contacto con Anthropic para esto — mismo criterio que
@@ -15,43 +15,6 @@ import { textoDePdf } from "./texto-pdf";
 const MODEL = MODELO_IA;
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-
-const EstudioExtraidoSchema = z.object({
-  tipo: z
-    .string()
-    .nullable()
-    .describe("Tipo de estudio médico, ej. 'Análisis de sangre completo', 'Radiografía de tórax'. null si no se puede determinar."),
-  fecha: z
-    .string()
-    .nullable()
-    .describe("Fecha del estudio en formato YYYY-MM-DD, SOLO si está visible en la imagen. null si no se ve ninguna fecha."),
-  resumen: z.string().describe("Resumen breve (1-2 oraciones) del contenido o hallazgos del estudio, en español."),
-  valores: z
-    .array(
-      z.object({
-        nombre: z.string().describe("Nombre del parámetro, ej. 'Hemoglobina'."),
-        valor: z.string().describe("Solo el resultado, sin la unidad, ej. '14,2'. Respetá el formato impreso."),
-        unidad: z.string().nullable().describe("Unidad impresa junto al resultado, ej. 'g/dL'. null si no figura."),
-        rango_min: z
-          .number()
-          .nullable()
-          .describe("Límite inferior del rango de referencia IMPRESO en el documento. null si no está impreso o no tiene límite inferior."),
-        rango_max: z
-          .number()
-          .nullable()
-          .describe("Límite superior del rango de referencia IMPRESO en el documento. null si no está impreso o no tiene límite superior."),
-        rango_texto: z
-          .string()
-          .nullable()
-          .describe("Rango de referencia tal como está impreso cuando no es un simple mínimo–máximo (ej. 'Negativo', 'Menor a 200'). null si no aplica."),
-        estado: z
-          .enum(["normal", "alto", "bajo"])
-          .nullable()
-          .describe("'alto'/'bajo' solo si el documento lo marca (H/L, asterisco, negrita) o el resultado cae claramente fuera del rango impreso; 'normal' si está dentro. null si no hay rango impreso."),
-      })
-    )
-    .describe("Valores/mediciones relevantes visibles. Array vacío si no aplica. NUNCA inventes rangos: solo los impresos en el documento."),
-});
 
 export type ExtraccionResultado =
   | { ok: true; datos: DatosExtraidos }
@@ -130,7 +93,7 @@ export async function extraerDatosEstudio(
 
     const mensaje = await anthropic.messages.parse({
       model: MODEL,
-      max_tokens: 2048,
+      max_tokens: TOPE_RESPUESTA_ESTUDIO,
       messages: [
         {
           role: "user",
@@ -145,7 +108,7 @@ export async function extraerDatosEstudio(
           ],
         },
       ],
-      output_config: { format: zodOutputFormat(EstudioExtraidoSchema) },
+      output_config: { format: zodOutputFormat(EstudioCortoSchema) },
     });
 
     await registrarUsoIA(usuarioId, {
@@ -156,11 +119,14 @@ export async function extraerDatosEstudio(
       cacheWriteTokens: mensaje.usage.cache_creation_input_tokens ?? 0,
     });
 
+    if (mensaje.stop_reason === "max_tokens") {
+      return { ok: false, error: "El estudio es muy largo para leerlo entero. El archivo se guarda igual." };
+    }
     if (!mensaje.parsed_output) {
       return { ok: false, error: "No se pudo interpretar la respuesta del modelo." };
     }
 
-    return { ok: true, datos: mensaje.parsed_output };
+    return { ok: true, datos: aDatosExtraidos(mensaje.parsed_output) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Error desconocido." };
   }
