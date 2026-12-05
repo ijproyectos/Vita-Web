@@ -6,6 +6,8 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { TIPO_PDF, type DatosExtraidos } from "./tipos";
 import { registrarUsoIA, verificarLimiteDiario } from "@/lib/uso-ia/nucleo";
 import { MODELO_IA } from "@/lib/ai/modelo";
+import { esPdfProtegido } from "./texto-pdf-logica";
+import { textoDePdf } from "./texto-pdf";
 
 // Único punto de contacto con Anthropic para esto — mismo criterio que
 // generar-plan.ts de NutrIA (server-only, un archivo, salida estructurada
@@ -55,7 +57,13 @@ export type ExtraccionResultado =
   | { ok: true; datos: DatosExtraidos }
   | { ok: false; error: string };
 
-const TIPOS_IMAGEN = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
+const MENSAJE_PDF_ILEGIBLE = {
+  con_contrasena: "Este PDF tiene contraseña: no lo pudimos leer. El archivo se guarda igual.",
+  sin_texto: "Este PDF es una imagen escaneada protegida: no lo pudimos leer. Probá subiendo una foto.",
+  error: "No pudimos leer este PDF. El archivo se guarda igual.",
+} as const;
+
+const TIPOS_IMAGEN =["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
 export const TIPOS_SOPORTADOS: readonly string[] = [...TIPOS_IMAGEN, TIPO_PDF];
 
 /**
@@ -92,18 +100,33 @@ export async function extraerDatosEstudio(
   }
 
   try {
-    // PDF va como bloque `document`; las fotos como `image`. El tipo ya se
-    // validó arriba contra la lista de soportados.
     const esPdf = mediaType === TIPO_PDF;
-    const bloqueArchivo = esPdf
-      ? ({
-          type: "document",
-          source: { type: "base64", media_type: TIPO_PDF, data: imagenBase64 },
-        } as const)
-      : ({
-          type: "image",
-          source: { type: "base64", media_type: mediaType as (typeof TIPOS_IMAGEN)[number], data: imagenBase64 },
-        } as const);
+
+    // Anthropic rechaza los PDF encriptados, aunque se abran sin clave (los
+    // bajados del portal de muchos laboratorios). Para esos se manda el texto.
+    let textoPdf: string | null = null;
+    if (esPdf) {
+      const bytes = Buffer.from(imagenBase64, "base64");
+      if (esPdfProtegido(bytes)) {
+        const leido = await textoDePdf(bytes);
+        if (!leido.ok) return { ok: false, error: MENSAJE_PDF_ILEGIBLE[leido.motivo] };
+        textoPdf = leido.texto;
+      }
+    }
+
+    // PDF va como bloque `document`; las fotos como `image`; un PDF protegido,
+    // como texto. El tipo ya se validó arriba contra la lista de soportados.
+    const bloqueArchivo = textoPdf
+      ? ({ type: "text", text: `Texto extraído del PDF del estudio, renglón por renglón:\n\n${textoPdf}` } as const)
+      : esPdf
+        ? ({
+            type: "document",
+            source: { type: "base64", media_type: TIPO_PDF, data: imagenBase64 },
+          } as const)
+        : ({
+            type: "image",
+            source: { type: "base64", media_type: mediaType as (typeof TIPOS_IMAGEN)[number], data: imagenBase64 },
+          } as const);
 
     const mensaje = await anthropic.messages.parse({
       model: MODEL,
