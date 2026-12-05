@@ -2,7 +2,7 @@ import type { FormaMedicamento } from "./forma";
 export type MomentoDia = "mañana" | "mediodia" | "tarde" | "noche";
 
 import type { IndicacionComida } from "./comidas";
-import type { IntervaloEntrada } from "./frecuencia";
+import type { Intervalo, IntervaloEntrada } from "./frecuencia";
 
 export type ConComida = "antes" | "con" | "despues" | "no-importa";
 
@@ -145,6 +145,8 @@ export type DatosActualizarHorario = {
   diasRecurrentes?: DiaSemana[];
   /** undefined = no tocar; null = quitar la indicación. */
   indicacion?: IndicacionComida | null;
+  /** Migración 066. undefined = no tocar; null = volver a días de la semana. Se aplica a todas las tomas del remedio. */
+  intervalo?: Intervalo | null;
 };
 
 export type EstadisticaAdherencia = {

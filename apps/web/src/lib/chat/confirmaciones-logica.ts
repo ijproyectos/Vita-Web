@@ -7,6 +7,8 @@ import { hhmm, resolverMedicamento } from "@/lib/medicamentos/resolucion";
 import { momentoDelDia } from "@/lib/rutina/momento";
 import type { DatosActualizarTurno } from "@/lib/turnos/tipos";
 import type { SnapshotTurno } from "./confirmaciones-turno";
+import { intervaloDelModelo } from "@/lib/ai/intervalo-chat";
+import { textoIntervaloDesde } from "@/lib/medicamentos/frecuencia";
 
 // Lógica PURA (sin DB ni server-only) de las confirmaciones de borrar / cambiar un
 // horario: resolver a qué fila se refiere el modelo, comparar con lo que se le mostró
@@ -140,7 +142,9 @@ export function textoPropuesta(
   const partes: string[] = [];
   if (c.horaProgramada) partes.push(`la hora a las ${hhmm(c.horaProgramada)}`);
   else if (c.momentoDia) partes.push(`el momento del día a ${c.momentoDia}`);
-  if (c.diasRecurrentes) {
+  if (c.intervalo) {
+    partes.push(`a ${textoIntervaloDesde(c.intervalo).toLowerCase()}`);
+  } else if (c.diasRecurrentes) {
     partes.push(c.diasRecurrentes.length > 0 ? `los días a ${c.diasRecurrentes.join(", ")}` : "los días a todos los días");
   }
   if (c.indicacion !== undefined) {
@@ -185,6 +189,11 @@ export function cambiosDeInput(input: Record<string, unknown>): { datos: DatosAc
       return { error: "Para cambiar el momento del día indicá la hora exacta (scheduled_time, HH:MM)." };
     }
     if (Array.isArray(input.recurring_days)) datos.diasRecurrentes = diasDesdeIngles(input.recurring_days as string[]);
+    // "Cada cierto tiempo" (066). Días de la semana sin intervalo = volver a días de la semana.
+    const iv = intervaloDelModelo(input);
+    if (iv && "error" in iv) return { error: iv.error };
+    if (iv) datos.intervalo = iv.intervalo;
+    else if (datos.diasRecurrentes !== undefined) datos.intervalo = null;
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Datos inválidos." };
   }
@@ -195,9 +204,10 @@ export function cambiosDeInput(input: Record<string, unknown>): { datos: DatosAc
     datos.horaProgramada === undefined &&
     datos.momentoDia === undefined &&
     datos.diasRecurrentes === undefined &&
-    datos.indicacion === undefined
+    datos.indicacion === undefined &&
+    !datos.intervalo
   ) {
-    return { error: "No indicaste qué cambiar (scheduled_time, time_of_day, recurring_days o meal_indication)." };
+    return { error: "No indicaste qué cambiar (scheduled_time, time_of_day, recurring_days, meal_indication o every_amount + every_unit + first_date)." };
   }
   return { datos };
 }

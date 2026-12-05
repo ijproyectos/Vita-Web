@@ -80,13 +80,17 @@ const TOOLS_BASE: Anthropic.Tool[] = [
         amount_per_take: { type: "number", description: "Opcional: cuánto toma cada vez, en la unidad de la forma (pastillas, ml, gotas o unidades). Ej. media pastilla = 0.5; 5 ml de jarabe = 5." },
         end_date: { type: "string", description: "Opcional: último día del tratamiento (YYYY-MM-DD, inclusive). Omitir = sin fin." },
         same_drug_ok: { type: "boolean", description: "Solo después de que la persona confirmó que NO es el mismo remedio que uno ya cargado con la misma droga." },
+        every_amount: { type: "integer", description: "Solo para remedios 'cada cierto tiempo' (ej. vitamina D cada 2 meses): cada cuántas unidades (1 a 365). Con esto, recurring_days no se usa." },
+        every_unit: { type: "string", enum: ["days", "weeks", "months"], description: "Unidad de every_amount." },
+        first_date: { type: "string", description: "Con every_amount: fecha de la próxima toma (o de la primera), YYYY-MM-DD. NUNCA la inventes: si la persona no la dijo, preguntale cuándo le toca la próxima." },
       },
       required: ["name", "scheduled_time"],
     },
   },
   {
     name: "update_schedule",
-    description: "Actualiza la hora, el momento del día y/o los días de un medicamento existente.",
+    description:
+      "Actualiza la hora, el momento del día, los días o el 'cada cierto tiempo' de un medicamento existente. Para pasarlo a 'cada N días/semanas/meses' mandá every_amount, every_unit y first_date; para volverlo a días de la semana mandá recurring_days (vacío = todos los días).",
     input_schema: {
       type: "object",
       properties: {
@@ -106,6 +110,9 @@ const TOOLS_BASE: Anthropic.Tool[] = [
           },
         },
         meal_indication: PROPIEDAD_INDICACION_COMIDA_EDITABLE,
+        every_amount: { type: "integer", description: "Solo para remedios 'cada cierto tiempo' (ej. vitamina D cada 2 meses): cada cuántas unidades (1 a 365). Con esto, recurring_days no se usa." },
+        every_unit: { type: "string", enum: ["days", "weeks", "months"], description: "Unidad de every_amount." },
+        first_date: { type: "string", description: "Con every_amount: fecha de la próxima toma (o de la primera), YYYY-MM-DD. NUNCA la inventes: si la persona no la dijo, preguntale cuándo le toca la próxima." },
       },
       required: ["medication_name"],
     },

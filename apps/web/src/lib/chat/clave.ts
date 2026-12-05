@@ -43,7 +43,7 @@ export function claveSemantica(nombre: string, input: Record<string, unknown>): 
   let campos: unknown[];
   switch (nombre) {
     case "add_medication":
-      campos = [input.name, normDosis(input.dose), normHora(input.scheduled_time), horasExtra(input.extra_times), input.time_of_day, dias,input.form, input.end_date, input.amount_per_take, input.drug, input.same_drug_ok];
+      campos = [input.name, normDosis(input.dose), normHora(input.scheduled_time), horasExtra(input.extra_times), input.time_of_day, dias,input.form, input.end_date, input.amount_per_take, input.drug, input.same_drug_ok, input.every_amount, input.every_unit, input.first_date];
       break;
     case "update_schedule":
       campos = [
@@ -52,6 +52,9 @@ export function claveSemantica(nombre: string, input: Record<string, unknown>): 
         normHora(input.scheduled_time),
         input.time_of_day,
         dias,
+        input.every_amount,
+        input.every_unit,
+        input.first_date,
       ];
       break;
     case "delete_schedule":

@@ -54,7 +54,7 @@ export {
   filtrarDosisDeAyerVencidas,
   horaEnAR,
 } from "./fechas";
-import { esEspaciado, normalizarIntervalo, tocaEnFecha } from "./frecuencia";
+import { esEspaciado, intervaloDe, normalizarIntervalo, tocaEnFecha } from "./frecuencia";
 import {
   FIN_VENTANA_MEDIANOCHE,
   diasDeAdherencia,
@@ -573,10 +573,13 @@ export async function actualizarHorario(
   const existentes = await listarTodos(supabase, usuarioId);
   const actual = existentes.find((m) => m.id === medicamentoId);
   if (!actual) throw new Error("No encontramos ese medicamento.");
+  if (datos.intervalo && !("intervalo_cantidad" in actual)) throw new ErrorEntradaMedicamento(MENSAJE_SIN_INTERVALO);
+  // Con intervalo los días de la semana no cuentan.
+  const diasNuevos = datos.intervalo ? [] : datos.diasRecurrentes;
   const candidato = {
     nombre: actual.nombre,
     horaProgramada: datos.horaProgramada ?? actual.hora_programada,
-    diasRecurrentes: datos.diasRecurrentes === undefined ? actual.dias_recurrentes : datos.diasRecurrentes,
+    diasRecurrentes: diasNuevos === undefined ? actual.dias_recurrentes : diasNuevos,
   };
   comprobarHorarios([candidato], existentes, [medicamentoId]);
   const cambios: Record<string, unknown> = { updated_at: new Date().toISOString() };
@@ -586,7 +589,7 @@ export async function actualizarHorario(
     // Derived from the hour, ignoring any `momentoDia` that came along.
     cambios.momento_dia = momentoDelDia(hora);
   }
-  if (datos.diasRecurrentes !== undefined) cambios.dias_recurrentes = datos.diasRecurrentes;
+  if (diasNuevos !== undefined) cambios.dias_recurrentes = diasNuevos;
   // La indicación es una observación independiente de la hora: solo cambia si se pide.
   if (datos.indicacion !== undefined) Object.assign(cambios, columnasComida({ indicacion: datos.indicacion }));
 
@@ -600,6 +603,28 @@ export async function actualizarHorario(
   if (error) {
     traducirErrorDuplicado(error);
     throw new Error(`No se pudo actualizar el horario: ${error.message}`);
+  }
+
+  // "Cada cierto tiempo" es del remedio, no de una toma: va a todas sus filas (mismo nombre y dosis).
+  // null sobre un remedio que ya era por días de la semana: no hay nada que cambiar en el grupo.
+  const intervaloCambia = datos.intervalo !== undefined && "intervalo_cantidad" in actual && (datos.intervalo !== null || intervaloDe(actual) !== null);
+  if (intervaloCambia) {
+    const ids = existentes.filter((f) => f.id === actual.id || mismoGrupo([actual, f])).map((f) => f.id);
+    const grupo: Record<string, unknown> = {
+      intervalo_cantidad: datos.intervalo?.cantidad ?? null,
+      intervalo_unidad: datos.intervalo?.unidad ?? null,
+      updated_at: new Date().toISOString(),
+    };
+    if (datos.intervalo) {
+      grupo.fecha_inicio = datos.intervalo.desde;
+      grupo.dias_recurrentes = [];
+    } else {
+      // Vuelve a días de la semana: todas sus tomas, con los días pedidos (vacío = todos).
+      grupo.dias_recurrentes = diasNuevos ?? [];
+    }
+    const { error: errorGrupo } = await supabase.from("medicamentos").update(grupo).in("id", ids).eq("usuario_id", usuarioId);
+    if (errorGrupo) throw new Error(`No se pudo actualizar el horario: ${errorGrupo.message}`);
+    return { ...(data as Medicamento), ...(grupo as Partial<Medicamento>) };
   }
   return data as Medicamento;
 }
