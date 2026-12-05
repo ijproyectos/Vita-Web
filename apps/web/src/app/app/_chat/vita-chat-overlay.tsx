@@ -16,7 +16,7 @@ import { BarraUso, barraUsoTono, sinCupo, textoConsultas, textoRestante } from "
 import type { UsoDiario } from "@/lib/uso-ia/tipos";
 import { MensajeBurbuja, type MensajeChatUI } from "./mensaje-burbuja";
 import { leerTarjetas } from "@/lib/chat/tarjetas";
-import { separadorAntes } from "@/lib/chat/hilo";
+import { hayMensajesDeHoy, separadorAntes } from "@/lib/chat/hilo";
 import type { MensajeChat } from "@/lib/chat/tipos";
 import { useSilencioVita } from "@/lib/voz/usar-silencio";
 import { useGrabacionVoz } from "@/lib/voz/usar-grabacion-voz";
@@ -266,6 +266,10 @@ export function VitaChatOverlay({
         setHiloListo(true);
         if (r.status !== "success" || r.mensajes.length === 0) return;
         const guardados = r.mensajes.map(aMensajeUI);
+        if (!hayMensajesDeHoy(guardados, Date.now())) {
+          // Primera vez del día: se queda la bienvenida (vita se sigue acordando: la memoria la arma el servidor).
+          return;
+        }
         // Si la persona ya escribió mientras cargaba, lo nuevo queda debajo; la bienvenida sobra con historia.
         setMensajes((prev) => [...guardados, ...prev.filter((m) => !m.bienvenida)]);
         setHayMas(r.hayMas);
