@@ -225,7 +225,9 @@ export async function procesarAvisosProgramados(admin: Cliente, ahora: Date = ne
     if (vencidaHace < 0 || vencidaHace > MAX_MIN_DESDE_POSPUESTA) return false;
     // Solo la última posposición de la dosis cuenta.
     const mayor = Math.max(...(posPorMed.get(p.medicamento_id) ?? []).map((x) => new Date(x.hasta).getTime()));
-    return new Date(p.hasta).getTime() === mayor && medPorId.has(p.medicamento_id);
+    // Solo si el remedio toca HOY: su botón "Ya la tomé" marca la toma de hoy.
+    const m = medPorId.get(p.medicamento_id);
+    return new Date(p.hasta).getTime() === mayor && !!m && tocaEnFecha(m, hoyAR);
   });
 
   // Alertas al cuidador de hoy todavía sin "ya tomó".

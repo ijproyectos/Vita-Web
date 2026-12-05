@@ -387,7 +387,8 @@ export function Pantalla({
               escuchandoVoz={estadoVoz !== "inactivo"}
               silenciada={silenciada}
               conVoz={config.voz}
-              puedePosponer={config.posponer}
+              // Una toma de ayer no se pospone: el aviso de "Más tarde" marcaría la de hoy.
+              puedePosponer={config.posponer && !fechaDosis}
               minutosPosponer={config.posponer_min}
               onConfirmar={confirmar}
               onEscuchar={alEscuchar}
