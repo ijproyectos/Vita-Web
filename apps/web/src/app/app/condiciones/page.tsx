@@ -1,6 +1,6 @@
 import { requireUser } from "@/lib/dal";
 import { obtenerPerfilCacheado } from "@/lib/perfil/cacheado";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { BannerPerfil } from "@/components/vita/banner-perfil";
 import { TopBar } from "../top-bar";
 import { CondicionesView } from "./vista";
@@ -8,6 +8,7 @@ import { CondicionesView } from "./vista";
 // Condiciones y alergias (V7): dos pestañas, edición y baja en la propia fila,
 // alta con sugerencias. Ver (Perfil → Mi salud → Condiciones y alergias).
 export default async function CondicionesPage() {
+  precargarPerfilActivo();
   await requireUser();
   const activo = await obtenerPerfilActivo();
   const perfil = await obtenerPerfilCacheado(activo.id).catch(() => null);

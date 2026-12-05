@@ -5,7 +5,7 @@ import * as inventarioNucleo from "@/lib/inventario/nucleo";
 import * as turnosNucleo from "@/lib/turnos/nucleo";
 import * as medicionesNucleo from "@/lib/mediciones/nucleo";
 import * as recetasNucleo from "@/lib/recetas/nucleo";
-import { obtenerOpcionesPerfil, obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerOpcionesPerfil, obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { fechaISOEnAR } from "@/lib/rutina/formato";
 import { inicioCalendario } from "@/lib/rutina/historial";
 import { horaAR } from "@/lib/mediciones/resumen";
@@ -19,6 +19,7 @@ import type { MedicionDia } from "./historial-view";
 import type { ItemMedir } from "./tipos";
 
 export default async function RutinaPage() {
+  precargarPerfilActivo();
   await requireUser();
   const supabase = await createClient();
   const [activo, opciones] = await Promise.all([obtenerPerfilActivo(), obtenerOpcionesPerfil()]);

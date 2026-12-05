@@ -7,7 +7,7 @@ import * as medicamentos from "@/lib/medicamentos/nucleo";
 import { edadTexto } from "@/lib/perfil/formato";
 import { metaDeCondicion } from "@/lib/perfil/tipos";
 import { esVistaSoloMirar, rutaVolverAPerfil } from "@/lib/familia/solo-mirar";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { BannerPerfil } from "@/components/vita/banner-perfil";
 import { VitaIcon } from "@/lib/vita-icons";
 import { TopBar } from "../top-bar";
@@ -17,6 +17,7 @@ import { BotonPedirAVita } from "./boton-pedir-a-vita";
 // condiciones y alergias, medicación activa y atajos. Editar los datos vive
 // en Perfil › Editar; condiciones y medicamentos tienen sus propias pantallas.
 export default async function ResumenSaludPage() {
+  precargarPerfilActivo();
   await requireUser();
   const supabase = await createClient();
   // Familia: el resumen es del perfil activo.

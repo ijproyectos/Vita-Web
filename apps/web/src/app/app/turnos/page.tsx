@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import * as turnosNucleo from "@/lib/turnos/nucleo";
 import { VitaIcon } from "@/lib/vita-icons";
 import { TopBar } from "../top-bar";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { BannerPerfil } from "@/components/vita/banner-perfil";
 import { ListaTurnos } from "./lista";
 
@@ -13,6 +13,7 @@ import { ListaTurnos } from "./lista";
 // Lápiz y papelera por fila; `?editar=<id>` (links viejos y del chat) lleva a
 // /app/turnos/[id]/editar, la misma pantalla del alta con el turno cargado.
 export default async function TurnosPage(props: PageProps<"/app/turnos">) {
+  precargarPerfilActivo();
   await requireUser();
   const supabase = await createClient();
   const activo = await obtenerPerfilActivo();

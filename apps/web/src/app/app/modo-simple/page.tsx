@@ -28,25 +28,28 @@ export default async function ModoSimplePage() {
   const usuario = await requireUser();
   const supabase = await createClient();
 
-  const [hoy, perfil, config] = await Promise.all([
+  const ahoraHHMM = medicamentos.horaEnAR();
+  // TODO en un solo viaje a la base. Turno y mediciones se piden sin esperar a las preferencias y se descartan si
+  // esa sección está apagada (antes esperaban a las preferencias: una tanda más). "No la tomé" (057): esas dosis ya no
+  // se piden (sin la migración, vacío). Medianoche (00:00-00:30 AR): la dosis de AYER sin tomar va primero, como
+  // "Era ayer" en el resto de la app; fuera de la ventana listarVencidasDeAyer no consulta nada.
+  const [hoy, perfil, config, omitidasHoy, vencidasAyer, turnoLeido, medicionesLeidas, medirLeido, turnoProximoLeido] = await Promise.all([
     medicamentos.listarHoy(supabase, usuario.id),
     conRespaldo(obtenerPerfilCacheado(usuario.id), null, "el perfil"),
     obtenerPrefs(supabase, usuario.id),
-  ]);
-  const ahoraHHMM = medicamentos.horaEnAR();
-  // Todo lo que no depende de lo anterior, junto. "No la tomé" (057): esas dosis ya no se piden (sin la migración, el
-  // set viene vacío). Medianoche (00:00-00:30 AR): la dosis de AYER sin tomar va primero, como "Era ayer" en el resto
-  // de la app; fuera de la ventana listarVencidasDeAyer no consulta nada.
-  const [turno, mediciones, medirHoy, turnoProximo, omitidasHoy, vencidasAyer] = await Promise.all([
-    config.ver_turnos ? conRespaldo(turnoParaMostrar(supabase, usuario.id), null, "el turno") : null,
-    config.ver_mediciones ? conRespaldo(medicionesParaMostrar(supabase, usuario.id), null, "las mediciones") : null,
-    // "Es hora de medirte…": del plan de monitoreo, como un recordatorio de pastilla.
-    config.ver_mediciones ? conRespaldo(medirDeHoy(supabase, usuario.id), [], "el plan de mediciones") : [],
-    // Solo para la respuesta hablada de la charla: sin "ver turnos" no se menciona ninguno.
-    config.ver_turnos ? conRespaldo(proximoTurnoParaCharla(supabase, usuario.id, ahoraHHMM), null, "el próximo turno") : null,
-    medicamentos.idsOmitidas(supabase, hoy.map((m) => m.id), medicamentos.fechaEnAR()),
+    medicamentos.idsOmitidasDePersona(supabase, usuario.id, medicamentos.fechaEnAR()),
     medicamentos.listarVencidasDeAyer(supabase, usuario.id),
+    conRespaldo(turnoParaMostrar(supabase, usuario.id), null, "el turno"),
+    conRespaldo(medicionesParaMostrar(supabase, usuario.id), null, "las mediciones"),
+    // "Es hora de medirte…": del plan de monitoreo, como un recordatorio de pastilla.
+    conRespaldo(medirDeHoy(supabase, usuario.id), [], "el plan de mediciones"),
+    // Solo para la respuesta hablada de la charla: sin "ver turnos" no se menciona ninguno.
+    conRespaldo(proximoTurnoParaCharla(supabase, usuario.id, ahoraHHMM), null, "el próximo turno"),
   ]);
+  const turno = config.ver_turnos ? turnoLeido : null;
+  const mediciones = config.ver_mediciones ? medicionesLeidas : null;
+  const medirHoy = config.ver_mediciones ? medirLeido : [];
+  const turnoProximo = config.ver_turnos ? turnoProximoLeido : null;
   const pendienteHoy = proximoGrupoPendiente(hoy.filter((m) => !omitidasHoy.has(m.id)), ahoraHHMM);
   // La dosis de ayer se marca con la fecha de ayer.
   const omitidasAyer = vencidasAyer.length

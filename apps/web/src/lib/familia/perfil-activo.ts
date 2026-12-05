@@ -2,7 +2,7 @@ import "server-only";
 
 import { cache } from "react";
 import { cookies } from "next/headers";
-import { requireUser } from "@/lib/dal";
+import { idSinVerificar, requireUser } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
 import { nombreConMayuscula } from "@/lib/perfil/formato";
 import { obtenerPerfilCacheado } from "@/lib/perfil/cacheado";
@@ -37,19 +37,26 @@ type Contexto = {
 };
 
 const resolverContexto = cache(async (): Promise<Contexto> => {
-  const usuario = await requireUser();
   const supabase = await createClient();
-
   const almacen = await cookies();
   const elegido = almacen.get(COOKIE_PERFIL_ACTIVO)?.value;
+
+  // Familia y perfil propio arrancan JUNTO con la verificación de la sesión (antes la esperaban: un viaje más a la
+  // base en cada pantalla). Es seguro: la base valida el token en cada consulta (RLS), nada se usa si
+  // `requireUser` falla, y el perfil se vuelve a leer con el id verificado si no coincide.
+  const familiaLeida = elegido ? leerFamilia(supabase) : listarFamilia(supabase);
+  const idTemprano = await idSinVerificar();
+  const perfilTemprano = idTemprano ? obtenerPerfilCacheado(idTemprano).catch(() => null) : null;
+  familiaLeida.catch(() => {}); // si requireUser redirige, que no quede un rechazo sin atender
+  const usuario = await requireUser();
 
   // Con una persona elegida, una lectura fallida no puede caer al perfil propio:
   // se verían o cargarían datos en la persona equivocada. Sin elegida, el activo
   // es el propio igual, así que solo se pierde el selector.
   // El perfil propio sale de la lectura memoizada por request (la comparte el layout), no de otra consulta.
   const [perfilPropio, familia] = await Promise.all([
-    obtenerPerfilCacheado(usuario.id).catch(() => null),
-    elegido ? leerFamilia(supabase) : listarFamilia(supabase),
+    idTemprano === usuario.id && perfilTemprano ? perfilTemprano : obtenerPerfilCacheado(usuario.id).catch(() => null),
+    familiaLeida,
   ]);
 
   // Without a name in `perfiles`, fall back to the one Google gave us.
@@ -82,6 +89,15 @@ const resolverContexto = cache(async (): Promise<Contexto> => {
 
   return { usuarioId: usuario.id, propio, familia, activo };
 });
+
+/**
+ * Arranca la lectura del perfil activo sin esperarla. Las páginas la llaman ANTES de `await requireUser()`: al
+ * cambiar de pantalla el layout no se vuelve a ejecutar, así que sin esto la familia esperaba a la sesión (un viaje
+ * más a la base). La lectura queda memoizada para el `obtenerPerfilActivo()` de después; un error se ve ahí.
+ */
+export function precargarPerfilActivo(): void {
+  resolverContexto().catch(() => {});
+}
 
 /** Perfil activo validado de esta request (fallback: el propio). Redirige a /login sin sesión. */
 export async function obtenerPerfilActivo(): Promise<PerfilActivo> {

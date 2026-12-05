@@ -118,22 +118,34 @@ export async function listarRecordatoriosPendientes(
   usuarioId: string,
   medsHoy: { id: string; nombre: string; hora_programada: string; tomado: boolean }[]
 ): Promise<RecordatorioPendiente[]> {
-  const pendientes = medsHoy.filter((m) => !m.tomado);
-  if (pendientes.length === 0) return [];
+  if (!medsHoy.some((m) => !m.tomado)) return [];
+  return recordatoriosPendientesDe(medsHoy, await idsRecordadosHoy(supabase, usuarioId));
+}
 
-  const { data, error } = await supabase
-    .from("recordatorios_dosis")
-    .select("medicamento_id")
-    .eq("elder_id", usuarioId)
-    .eq("fecha", fechaEnAR())
-    .in(
-      "medicamento_id",
-      pendientes.map((m) => m.id)
-    );
-  if (error || !data) return [];
+/**
+ * Remedios con un "te recordó" de hoy para esa persona. Por persona y fecha (sin ids de remedio), así se puede pedir
+ * en el mismo viaje que la lista de remedios. Nunca lanza: con error, vacío.
+ */
+export async function idsRecordadosHoy(supabase: Cliente, usuarioId: string): Promise<Set<string>> {
+  try {
+    const { data, error } = await supabase
+      .from("recordatorios_dosis")
+      .select("medicamento_id")
+      .eq("elder_id", usuarioId)
+      .eq("fecha", fechaEnAR());
+    if (error || !data) return new Set();
+    return new Set((data as { medicamento_id: string }[]).map((r) => r.medicamento_id));
+  } catch {
+    return new Set();
+  }
+}
 
-  const ids = new Set((data as { medicamento_id: string }[]).map((r) => r.medicamento_id));
-  return pendientes
-    .filter((m) => ids.has(m.id))
+/** Cruza los remedios de hoy sin tomar con los recordados (puro). */
+export function recordatoriosPendientesDe(
+  medsHoy: { id: string; nombre: string; hora_programada: string; tomado: boolean }[],
+  recordados: Set<string>
+): RecordatorioPendiente[] {
+  return medsHoy
+    .filter((m) => !m.tomado && recordados.has(m.id))
     .map((m) => ({ medicamentoId: m.id, nombre: m.nombre, horaProgramada: m.hora_programada }));
 }

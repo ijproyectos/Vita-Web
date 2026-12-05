@@ -4,6 +4,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/dal", () => ({
   requireUser: vi.fn(async () => ({ id: "yo", user_metadata: {} })),
+  idSinVerificar: vi.fn(async () => "yo"),
 }));
 
 let cookie: string | undefined;

@@ -5,11 +5,12 @@ import * as estudiosNucleo from "@/lib/estudios/nucleo";
 import { fechaDeSubida } from "@/lib/estudios/subida";
 import { TIPO_PDF } from "@/lib/estudios/tipos";
 import { diaYMes } from "@/lib/rutina/formato";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { BannerPerfil } from "@/components/vita/banner-perfil";
 import { DetalleEstudio } from "./detalle";
 
 export default async function EstudioDetallePage(props: PageProps<"/app/mi-salud/estudios/[id]">) {
+  precargarPerfilActivo();
   await requireUser();
   const supabase = await createClient();
   const { id } = await props.params;

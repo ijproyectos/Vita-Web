@@ -44,6 +44,23 @@ async function resolverUsuario() {
 export const requireUser = cache(resolverUsuario);
 
 /**
+ * Id de la cuenta leído del token de la cookie, SIN verificarlo (no viaja a Supabase). Sirve SOLO para empezar
+ * lecturas antes de que `requireUser` termine: la base valida el token igual (RLS) y quien lo use tiene que
+ * comparar con `requireUser().id` antes de mostrar nada. Nunca para autorizar. Null si no hay sesión legible.
+ */
+export const idSinVerificar = cache(async (): Promise<string | null> => {
+  try {
+    const { data } = await (await createClient()).auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) return null;
+    const carga = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")) as { sub?: unknown };
+    return typeof carga.sub === "string" ? carga.sub : null;
+  } catch {
+    return null;
+  }
+});
+
+/**
  * Guarda para el árbol `/cuidar/*` (Modo Cuidador, Fase 3): requiere
  * sesión (igual que `requireUser`) y además al menos un vínculo
  * `aceptado` como cuidador de algún elder — sin asumir todavía a cuál en

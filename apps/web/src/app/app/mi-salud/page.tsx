@@ -12,7 +12,7 @@ import { VitaIcon } from "@/lib/vita-icons";
 import * as registrosNucleo from "@/lib/registros/nucleo";
 import { armarFeed } from "@/lib/registros/feed";
 import type { CategoriaRegistro } from "@/lib/registros/tipos";
-import { obtenerOpcionesPerfil, obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerOpcionesPerfil, obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { EncabezadoPerfil } from "@/components/vita/encabezado-perfil";
 import { EstadoVacioMonitoreo, TarjetaMini } from "./monitoreo/componentes";
 import { BotonAgregarSalud } from "./boton-agregar-salud";
@@ -36,6 +36,7 @@ function filtroDe(valor: string | string[] | undefined): Filtro {
 }
 
 export default async function MiSaludPage(props: PageProps<"/app/mi-salud">) {
+  precargarPerfilActivo();
   await requireUser();
   const supabase = await createClient();
   const searchParams = await props.searchParams;
