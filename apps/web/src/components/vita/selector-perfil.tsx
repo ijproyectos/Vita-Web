@@ -1,16 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { AvatarPersona } from "@/components/vita/avatar-persona";
 import { VitaIcon } from "@/lib/vita-icons";
 import { cn } from "@/lib/utils";
 import { CLASES_COLOR } from "@/lib/familia/colores";
-import { cambiarPerfilActivoAction } from "@/app/app/familia/actions";
-import type { OpcionPerfil } from "@/lib/familia/tipos";
+import { cambiarPerfilActivoAction, estadosSelectorAction } from "@/app/app/familia/actions";
+import type { EstadoHoyPerfil, OpcionPerfil } from "@/lib/familia/tipos";
 
 // Selector de perfiles (V7 "PROFILE SWITCHER"): el nombre con chevron de Home,
 // Rutina, Mi Salud y Perfil —y la pulsación larga de "Perfil" en el bottom
@@ -34,11 +33,24 @@ export function SelectorPerfil({
   abierto?: boolean;
   onAbiertoChange?: (abierto: boolean) => void;
 }) {
-  const router = useRouter();
   const [abiertoInterno, setAbiertoInterno] = useState(false);
   const [pendiente, startTransition] = useTransition();
   const controlado = abiertoControlado !== undefined;
   const abierto = controlado ? abiertoControlado : abiertoInterno;
+  // La línea de estado de cada persona se pide al abrir (antes se calculaba en cada pantalla). Mientras llega se ve el texto fijo.
+  const [estados, setEstados] = useState<Record<string, EstadoHoyPerfil>>({});
+  useEffect(() => {
+    if (!abierto || opciones.length < 2) return;
+    let vigente = true;
+    estadosSelectorAction()
+      .then((r) => {
+        if (vigente) setEstados(r);
+      })
+      .catch(() => {});
+    return () => {
+      vigente = false;
+    };
+  }, [abierto, opciones.length]);
   const setAbierto = (v: boolean) => {
     if (!controlado) setAbiertoInterno(v);
     onAbiertoChange?.(v);
@@ -57,7 +69,7 @@ export function SelectorPerfil({
           return;
         }
         setAbierto(false);
-        router.refresh();
+        // La acción cambia la cookie y revalida /app: la pantalla ya se actualiza sola, sin router.refresh().
       } catch {
         toast.error("No pudimos cambiar de perfil.");
       }
@@ -86,7 +98,7 @@ export function SelectorPerfil({
             {opciones.map((o) => {
               const activo = o.id === activoId;
               const color = CLASES_COLOR[o.color];
-              const { texto, tono } = lineaDeEstado(o);
+              const { texto, tono } = lineaDeEstado(o, estados[o.id]);
               return (
                 <button
                   key={o.id}
@@ -151,8 +163,7 @@ export function SelectorPerfil({
 //   vos       -> "Vos · 2 de 5 hoy"
 //   otra      -> "Losacor 9:00 sin marcar" (alerta) o "2 de 5 hoy"
 // Sin datos de hoy (consulta fallida) cae al texto fijo de la opción.
-function lineaDeEstado(o: OpcionPerfil): { texto: string; tono: "normal" | "alerta" } {
-  const e = o.estado;
+function lineaDeEstado(o: OpcionPerfil, e: EstadoHoyPerfil | undefined): { texto: string; tono: "normal" | "alerta" } {
   if (!e) return { texto: o.sub, tono: "normal" };
   if (o.esPropio) return { texto: e.total === 0 ? "Vos · sin medicamentos hoy" : `Vos · ${e.tomadas} de ${e.total} hoy`, tono: "normal" };
   if (e.vencida) return { texto: `${e.vencida.nombre} ${e.vencida.hora} sin marcar`, tono: "alerta" };

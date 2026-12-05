@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { marcarTomadoAction } from "@/app/app/rutina/actions";
 
@@ -19,7 +18,6 @@ export type DosisVencida = {
 };
 
 export function TarjetaDosisVencida({ vencidas, puedeEditar }: { vencidas: DosisVencida[]; puedeEditar: boolean }) {
-  const router = useRouter();
   const [pendiente, startTransition] = useTransition();
   const [resueltas, setResueltas] = useState<string[]>([]);
 
@@ -37,7 +35,7 @@ export function TarjetaDosisVencida({ vencidas, puedeEditar }: { vencidas: Dosis
         }
         setResueltas((prev) => [...prev, primera.id]);
         toast.success(`${primera.nombre} marcada como tomada`);
-        router.refresh();
+        // La acción ya actualiza esta pantalla (revalidatePath): sin router.refresh(), que la volvía a pedir entera.
       } catch {
         toast.error("No se pudo registrar la toma.");
       }

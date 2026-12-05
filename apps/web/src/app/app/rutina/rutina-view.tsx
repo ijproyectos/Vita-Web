@@ -111,7 +111,7 @@ export function RutinaView({
           toast.error(r.message);
           return;
         }
-        router.refresh();
+        // La acción ya actualiza esta pantalla (revalidatePath): sin router.refresh(), que la volvía a pedir entera.
       } catch {
         setTomadoLocal((prev) => ({ ...prev, [med.id]: !nuevo }));
         toast.error("No se pudo registrar la toma.");

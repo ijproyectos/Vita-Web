@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import * as familiaNucleo from "@/lib/familia/nucleo";
 import * as perfilNucleo from "@/lib/perfil/nucleo";
 import { frasePorAhoraSoloVos } from "@/lib/perfil/formato";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { colorPorDefecto } from "@/lib/familia/colores";
 import { AvatarPersona } from "@/components/vita/avatar-persona";
 import { FilaCuidador } from "@/components/vita/fila-cuidador";
@@ -19,6 +19,7 @@ import { TopBar } from "../top-bar";
 const ETIQUETA_SECCION = "px-0.5 pb-2.5 eyebrow text-subtle";
 
 export default async function FamiliaPage() {
+  precargarPerfilActivo();
   const usuario = await requireUser();
   const supabase = await createClient();
   const activo = await obtenerPerfilActivo();

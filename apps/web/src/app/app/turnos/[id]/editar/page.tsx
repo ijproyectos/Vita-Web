@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
-import { obtenerPerfilActivo, rolSobre } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, rolSobre, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { BannerPerfil } from "@/components/vita/banner-perfil";
 import { detallesDisponibles, duenioDeTurno, listarEspecialidadesUsadas, obtenerPorId } from "@/lib/turnos/nucleo";
 import { obtenerPerfil } from "@/lib/perfil/nucleo";
@@ -11,6 +11,7 @@ import { FormularioEditarTurno } from "./formulario";
 // Editar un turno con la misma pantalla del alta. Escribe sobre el DUEÑO del
 // turno y exige permiso "editar" (la acción lo vuelve a verificar).
 export default async function EditarTurnoPage(props: PageProps<"/app/turnos/[id]/editar">) {
+  precargarPerfilActivo();
   const usuario = await requireUser();
   const { id } = await props.params;
   const supabase = await createClient();

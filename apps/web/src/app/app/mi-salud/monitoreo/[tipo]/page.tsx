@@ -25,7 +25,7 @@ import {
   formatearValor,
   hrefNuevaMedicion,
 } from "@/lib/mediciones/tipos";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { BannerPerfil } from "@/components/vita/banner-perfil";
 import { VitaIcon } from "@/lib/vita-icons";
 import { cn } from "@/lib/utils";
@@ -37,6 +37,7 @@ import * as planesNucleo from "@/lib/mediciones/planes-nucleo";
 import { esDeLaMetrica } from "@/lib/mediciones/plan";
 
 export default async function MonitoreoDetallePage(props: PageProps<"/app/mi-salud/monitoreo/[tipo]">) {
+  precargarPerfilActivo();
   await requireUser();
   const { tipo: pedidoTipo } = await props.params;
   if (pedidoTipo !== "otra" && !esTipoMedicion(pedidoTipo)) notFound();

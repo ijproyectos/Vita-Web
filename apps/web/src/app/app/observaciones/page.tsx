@@ -1,6 +1,6 @@
 import { ListaObservaciones } from "@/components/vita/observaciones-ui";
 import { requireUser } from "@/lib/dal";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { aItemsObservacion } from "@/lib/observaciones/items";
 import { listarObservaciones } from "@/lib/observaciones/nucleo";
 import { createClient } from "@/lib/supabase/server";
@@ -9,6 +9,7 @@ import { TopBar } from "../top-bar";
 // Todo lo que vita notó en los datos de la persona que se está viendo (observaciones por reglas, sin IA). Un Lector
 // las ve pero no las descarta. Sin la migración 062 la lista queda vacía.
 export default async function ObservacionesPage() {
+  precargarPerfilActivo();
   await requireUser();
   const supabase = await createClient();
   const activo = await obtenerPerfilActivo();

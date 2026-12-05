@@ -14,8 +14,9 @@ import { esEmailDeCuentaPorCodigo } from "@/lib/acceso-codigo/tipos";
 import { ActivarNotificaciones } from "@/components/vita/activar-notificaciones";
 import { EncabezadoPerfil } from "@/components/vita/encabezado-perfil";
 import { TarjetaVitaPlus } from "@/components/vita/tarjeta-vita-plus";
+import { obtenerEstadoVitaPlus } from "@/lib/vita-plus/nucleo";
 import { esVistaSoloMirar } from "@/lib/familia/solo-mirar";
-import { obtenerOpcionesPerfil, obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerOpcionesPerfil, obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { listarMisCuidadores } from "@/lib/familia/nucleo";
 import { CerrarSesion } from "./cerrar-sesion";
 import { FilaNav, Grupo, Tile } from "./filas";
@@ -25,6 +26,7 @@ import { FilaNav, Grupo, Tile } from "./filas";
 // no tiene (modo simple, avisos, cuidadores por mail, uso de vita) cuelga al
 // final del grupo que corresponde.
 export default async function PerfilPage() {
+  precargarPerfilActivo();
   const usuario = await requireUser();
   const supabase = await createClient();
 
@@ -34,12 +36,14 @@ export default async function PerfilPage() {
   const [activo, opciones] = await Promise.all([obtenerPerfilActivo(), obtenerOpcionesPerfil()]);
   // Un Lector no tiene Perfil: sus ajustes viven en el engranaje de "solo mirar".
   if (esVistaSoloMirar(activo)) redirect("/app");
-  const [perfil, uso, todos, estudios, cuidadores] = await Promise.all([
+  // vita+ también acá: la tarjeta lo pedía después, en otra tanda.
+  const [perfil, uso, todos, estudios, cuidadores, estadoVitaPlus] = await Promise.all([
     obtenerPerfilCacheado(activo.id),
     obtenerUsoHoy(usuario.id),
     medicamentos.listarTodos(supabase, activo.id).catch(() => []),
     supabase.from("estudios").select("id", { count: "exact", head: true }).eq("usuario_id", activo.id),
     listarMisCuidadores(supabase).catch(() => []),
+    activo.esPropio ? obtenerEstadoVitaPlus(supabase) : Promise.resolve(undefined),
   ]);
 
   const nombre = perfil ? nombreCompleto(perfil) || activo.nombre : activo.nombre;
@@ -102,7 +106,7 @@ export default async function PerfilPage() {
         </Link>
       </div>
 
-      {activo.esPropio && <TarjetaVitaPlus />}
+      {activo.esPropio && <TarjetaVitaPlus estado={estadoVitaPlus} />}
 
       <Grupo titulo={activo.esPropio ? "Mi salud" : `Salud de ${nombre.split(" ")[0]}`}>
         <FilaNav

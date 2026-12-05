@@ -159,7 +159,7 @@ export function ListaMedicamentos({
       if (r.status === "success") {
         toast.success("Cambios guardados");
         cerrarEdicion();
-        router.refresh();
+        // La acción ya actualiza esta pantalla (revalidatePath): sin router.refresh(), que la volvía a pedir entera.
       } else {
         setError({ detalle: r.status === "error" ? r.message : "No se pudo guardar.", reintentar: () => guardar(grupo, e), descartar: cerrarEdicion });
       }
@@ -174,7 +174,7 @@ export function ListaMedicamentos({
         toast.success(`${nombre} eliminado`);
         setBorrando(null);
         setError(null);
-        router.refresh();
+        // La acción ya actualiza esta pantalla (revalidatePath): sin router.refresh(), que la volvía a pedir entera.
       } else {
         setError({ detalle: r.status === "error" ? r.message : "No se pudo guardar.", reintentar: () => eliminar(grupo), descartar: () => { setBorrando(null); setError(null); } });
       }
