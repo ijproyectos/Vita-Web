@@ -170,3 +170,19 @@ export function resumenIntervalo(m: ReglaToma, hoy: string): string | null {
   const proxima = proximaFecha(m, hoy);
   return proxima ? `${texto} · próxima: ${fechaCercana(proxima, hoy)}` : texto;
 }
+
+/**
+ * Decisión del usuario (2026-12-05): una toma olvidada de un remedio que se
+ * toma con MÁS de 10 días de diferencia se sigue viendo el día siguiente
+ * (todo el día, no solo hasta las 00:30). Los de más seguido no: se
+ * mezclarían con la toma siguiente.
+ */
+export const DIAS_MINIMOS_ESPACIADO = 10;
+
+/** ¿Se toma con más de 10 días de diferencia? (meses cuentan como 28 días: el mes más corto). */
+export function esEspaciado(m: ReglaToma): boolean {
+  const iv = intervaloDe(m);
+  if (!iv) return false;
+  const dias = iv.unidad === "dias" ? iv.cantidad : iv.unidad === "semanas" ? 7 * iv.cantidad : 28 * iv.cantidad;
+  return dias > DIAS_MINIMOS_ESPACIADO;
+}

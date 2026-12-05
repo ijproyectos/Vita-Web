@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diaSemanaDeFecha, intervaloDe, normalizarIntervalo, proximaFecha, resumenIntervalo, textoIntervalo, textoIntervaloDesde, tocaEnFecha, tomasPorDia } from "./frecuencia";
+import { diaSemanaDeFecha, esEspaciado, intervaloDe, normalizarIntervalo, proximaFecha, resumenIntervalo, textoIntervalo, textoIntervaloDesde, tocaEnFecha, tomasPorDia } from "./frecuencia";
 
 const cada = (cantidad: number, unidad: string, desde: string, extra: object = {}) => ({
   dias_recurrentes: [],
@@ -129,5 +129,17 @@ describe("resumenIntervalo", () => {
     expect(resumenIntervalo(m, "2026-07-14")).toBe("Cada 2 meses · próxima: mañana");
     expect(resumenIntervalo(m, "2026-12-01")).toBe("Cada 2 meses · próxima: 15 ene 2027");
     expect(resumenIntervalo({ dias_recurrentes: [] }, "2026-06-01")).toBeNull();
+  });
+});
+
+describe("esEspaciado (más de 10 días)", () => {
+  const iv = (cantidad: number, unidad: string) => ({ fecha_inicio: "2026-01-01", intervalo_cantidad: cantidad, intervalo_unidad: unidad });
+  it("cuenta solo más de 10 días", () => {
+    expect(esEspaciado(iv(10, "dias"))).toBe(false);
+    expect(esEspaciado(iv(11, "dias"))).toBe(true);
+    expect(esEspaciado(iv(1, "semanas"))).toBe(false);
+    expect(esEspaciado(iv(2, "semanas"))).toBe(true);
+    expect(esEspaciado(iv(1, "meses"))).toBe(true);
+    expect(esEspaciado({ dias_recurrentes: ["lunes"] })).toBe(false);
   });
 });

@@ -54,7 +54,7 @@ export {
   filtrarDosisDeAyerVencidas,
   horaEnAR,
 } from "./fechas";
-import { normalizarIntervalo, tocaEnFecha } from "./frecuencia";
+import { esEspaciado, normalizarIntervalo, tocaEnFecha } from "./frecuencia";
 import {
   FIN_VENTANA_MEDIANOCHE,
   diasDeAdherencia,
@@ -78,7 +78,8 @@ function fechaDeHoy(): string {
 
 /**
  * Dosis de ayer sin tomar y aún vencidas de UNA persona (ver
- * `filtrarDosisDeAyerVencidas`). Fuera de la ventana no consulta nada.
+ * `filtrarDosisDeAyerVencidas`). Fuera de la ventana solo cuentan los
+ * remedios espaciados (más de 10 días); si no hay ninguno de ayer, no consulta las tomas.
  * Nunca lanza: ante un error de lectura devuelve [] (se degrada al
  * comportamiento previo, sin dosis de ayer).
  */
@@ -88,10 +89,11 @@ export async function listarVencidasDeAyer(
   ahora: Date = new Date(),
   minutosGracia = 0
 ): Promise<Medicamento[]> {
-  if (horaEnAR(ahora) >= FIN_VENTANA_MEDIANOCHE) return [];
+  const enVentana = horaEnAR(ahora) < FIN_VENTANA_MEDIANOCHE;
   try {
     const todos = await listarTodos(supabase, usuarioId);
     if (todos.length === 0) return [];
+    if (!enVentana && !todos.some((m) => esEspaciado(m) && tocaEnFecha(m, fechaAyerEnAR(ahora)))) return [];
     const { data, error } = await supabase
       .from("medicamentos_tomas")
       .select("medicamento_id")
@@ -811,8 +813,23 @@ export async function eliminarGrupo(supabase: Cliente, usuarioId: string, ids: s
 }
 
 /**
+ * ¿La toma de ayer de este remedio se puede marcar todo el día? (espaciado,
+ * más de 10 días). Solo consulta si viene una fecha de dosis; ante un error, false.
+ */
+async function esEspaciadoPorId(supabase: Cliente, medicamentoId: string, ahora: Date, fechaDosis?: string): Promise<boolean> {
+  // Solo hace falta mirar el remedio si es la fecha de ayer y ya pasó la ventana de medianoche.
+  if (!fechaDosis || fechaDosis !== fechaAyerEnAR(ahora) || fechaDeTomaEnAR(ahora, fechaDosis) === fechaDosis) return false;
+  try {
+    const { data, error } = await supabase.from("medicamentos").select("*").eq("id", medicamentoId).maybeSingle();
+    return !error && !!data && esEspaciado(data as Medicamento) && tocaEnFecha(data as Medicamento, fechaDosis);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * `fechaDosis`: ver `fechaDeTomaEnAR` (opcional, solo hoy o ayer dentro de la
- * ventana de medianoche; si no, hoy AR).
+ * ventana de medianoche, o todo el día si el remedio es espaciado; si no, hoy AR).
  */
 export async function marcarTomado(
   supabase: Cliente,
@@ -822,7 +839,7 @@ export async function marcarTomado(
   fechaDosis?: string
 ): Promise<void> {
   const ahora = new Date();
-  const fecha = fechaDeTomaEnAR(ahora, fechaDosis);
+  const fecha = fechaDeTomaEnAR(ahora, fechaDosis, await esEspaciadoPorId(supabase, medicamentoId, ahora, fechaDosis));
   // Una tarjeta "Era ayer" tocada después de las 00:30 no puede caer en
   // silencio sobre la dosis de HOY: se rechaza y quien llama avisa.
   if (fechaDosis && fecha !== fechaDosis) {
@@ -900,7 +917,7 @@ export async function marcarNoTomada(
   fechaDosis?: string
 ): Promise<void> {
   const ahora = new Date();
-  const fecha = fechaDeTomaEnAR(ahora, fechaDosis);
+  const fecha = fechaDeTomaEnAR(ahora, fechaDosis, await esEspaciadoPorId(supabase, medicamentoId, ahora, fechaDosis));
   if (fechaDosis && fecha !== fechaDosis) {
     throw new Error("Esa toma era de ayer y ya no se puede marcar. Recargá la pantalla.");
   }

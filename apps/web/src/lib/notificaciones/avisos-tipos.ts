@@ -7,6 +7,8 @@ export type TipoAviso =
   | "dosis"
   | "dosis_segundo"
   | "dosis_pospuesta"
+  // La noche anterior a un remedio "cada cierto tiempo" de más de 10 días (066), solo a la persona.
+  | "dosis_dia_antes"
   | "dosis_vencida_cuidador"
   | "dosis_resuelta_cuidador"
   | "recordatorio_familiar"

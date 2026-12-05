@@ -2,7 +2,7 @@
 // PURO (sin base de datos ni `server-only`): separado de nucleo.ts, que lo
 // re-exporta con los mismos nombres, así ningún import de la app cambió.
 import type { DiaSemana, Medicamento } from "./tipos";
-import { tocaEnFecha, type ReglaToma } from "./frecuencia";
+import { esEspaciado, tocaEnFecha, type ReglaToma } from "./frecuencia";
 import { fechaEnAR } from "@/lib/tiempo-ar";
 
 const DIAS_POR_INDICE: DiaSemana[] = [
@@ -140,13 +140,13 @@ export function filtrarDosisDeAyerVencidas<T extends Pick<Medicamento, "hora_pro
   minutosGracia: number
 ): T[] {
   const horaAhora = horaEnAR(ahora);
-  if (horaAhora >= FIN_VENTANA_MEDIANOCHE) return [];
   const fechaAyer = fechaAyerEnAR(ahora);
   return meds.filter(
     (m) =>
       tocaEnFecha(m, fechaAyer) &&
       !tomadas.has(m.id) &&
-      esDosisDeAyerVencida(m.hora_programada, horaAhora, minutosGracia)
+      // Un remedio espaciado (más de 10 días) olvidado se sigue pidiendo todo el día siguiente.
+      (esEspaciado(m) || esDosisDeAyerVencida(m.hora_programada, horaAhora, minutosGracia))
   );
 }
 
@@ -156,14 +156,15 @@ export function filtrarDosisDeAyerVencidas<T extends Pick<Medicamento, "hora_pro
  * una dosis de AYER (tarjeta "Era ayer", /cuidar) pero solo dentro de la
  * ventana 00:00-00:29 AR y solo si es exactamente ayer AR: cualquier otro
  * valor (inválido, futuro, más viejo, ayer fuera de ventana) cae a hoy — el
- * cliente nunca decide una fecha arbitraria.
+ * cliente nunca decide una fecha arbitraria. `ayerTodoElDia`: el remedio es
+ * espaciado (`esEspaciado`) y su toma de ayer se puede marcar todo el día.
  */
-export function fechaDeTomaEnAR(ahora: Date, fechaDosis?: string): string {
+export function fechaDeTomaEnAR(ahora: Date, fechaDosis?: string, ayerTodoElDia = false): string {
   const hoy = fechaEnAR(ahora);
   if (
     fechaDosis &&
     fechaDosis === fechaAyerEnAR(ahora) &&
-    horaEnAR(ahora) < FIN_VENTANA_MEDIANOCHE
+    (ayerTodoElDia || horaEnAR(ahora) < FIN_VENTANA_MEDIANOCHE)
   ) {
     return fechaDosis;
   }

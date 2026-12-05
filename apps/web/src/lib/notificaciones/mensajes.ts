@@ -113,6 +113,21 @@ export function payloadDosisHora(d: DosisAviso): PayloadPush {
   };
 }
 
+/**
+ * La noche anterior a un remedio espaciado (vitamina D cada 2 meses):
+ * "Mañana te toca tu Vitamina D". Sin botones: todavía no se puede tomar.
+ */
+export function payloadDosisDiaAntes(d: DosisAviso & { cada?: string | null }): PayloadPush {
+  const detalle = [`A las ${horaCorta(d.horaProgramada.slice(0, 5))}`, d.dosis ? `${d.dosis} ${d.unidad}` : null, d.cada?.toLowerCase() ?? null].filter(Boolean);
+  return {
+    title: `Mañana te toca tu ${d.nombre}`,
+    body: detalle.join(" · "),
+    url: "/app/medicamentos",
+    tag: `dosis-dia-antes-${d.medicamentoId}`,
+    datos: { medicamentoId: d.medicamentoId, fecha: d.fechaAR },
+  };
+}
+
 /** Segundo aviso (tono ámbar): ~30 min después, si sigue sin confirmarse. */
 export function payloadDosisSegundoAviso(d: DosisAviso): PayloadPush {
   return {
