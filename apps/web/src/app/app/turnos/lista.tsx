@@ -51,7 +51,7 @@ export function ListaTurnos({
         toast.success(`Turno de ${t.especialidad} eliminado`);
         setBorrando(null);
         setError(null);
-        router.refresh();
+        // La acción ya actualiza esta pantalla (revalidatePath): sin router.refresh(), que la volvía a pedir entera.
       } else {
         setError({ detalle: r.status === "error" ? r.message : "No se pudo guardar.", reintentar: () => eliminar(t), descartar: () => { setBorrando(null); setError(null); } });
       }
