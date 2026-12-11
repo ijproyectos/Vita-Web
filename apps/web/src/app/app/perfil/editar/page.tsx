@@ -1,7 +1,7 @@
 import { requireUser } from "@/lib/dal";
 import { obtenerPerfilCacheado } from "@/lib/perfil/cacheado";
 import { COLUMNAS_025 } from "@/lib/perfil/tipos";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { BannerPerfil } from "@/components/vita/banner-perfil";
 import { TopBar } from "../../top-bar";
 import { FormularioEditarPerfil } from "./formulario";
@@ -9,6 +9,7 @@ import { FormularioEditarPerfil } from "./formulario";
 // Editar perfil (V7): datos personales, medidas y cobertura, con un único
 // "Guardar cambios". Edita el perfil activo (propio o de alguien a cargo).
 export default async function EditarPerfilPage() {
+  precargarPerfilActivo();
   await requireUser();
   const activo = await obtenerPerfilActivo();
   const perfil = await obtenerPerfilCacheado(activo.id).catch(() => null);

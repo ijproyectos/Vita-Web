@@ -3,7 +3,7 @@ import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { requireNoSuspendida } from "@/lib/suspensiones/guardia";
+import { consultarSuspension, requireNoSuspendida } from "@/lib/suspensiones/guardia";
 import { listarElders } from "@/lib/cuidadores/nucleo";
 import type { ElderVinculado } from "@/lib/cuidadores/tipos";
 
@@ -14,9 +14,14 @@ import type { ElderVinculado } from "@/lib/cuidadores/tipos";
  */
 async function resolverUsuario() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // La suspensión se consulta AL MISMO TIEMPO que la sesión (antes iba después: un viaje más a la base por pantalla).
+  // `mi_suspension` lee `auth.uid()` del mismo token, así que no necesita esperar a getUser; sin sesión no
+  // devuelve nada y igual se redirige al login. requireNoSuspendida() de abajo usa el resultado memoizado.
+  const [
+    {
+      data: { user },
+    },
+  ] = await Promise.all([supabase.auth.getUser(), consultarSuspension()]);
 
   if (!user) {
     redirect("/login");
@@ -37,6 +42,23 @@ async function resolverUsuario() {
  * no se cambia a `getClaims`). Un request nuevo vuelve a validar todo.
  */
 export const requireUser = cache(resolverUsuario);
+
+/**
+ * Id de la cuenta leído del token de la cookie, SIN verificarlo (no viaja a Supabase). Sirve SOLO para empezar
+ * lecturas antes de que `requireUser` termine: la base valida el token igual (RLS) y quien lo use tiene que
+ * comparar con `requireUser().id` antes de mostrar nada. Nunca para autorizar. Null si no hay sesión legible.
+ */
+export const idSinVerificar = cache(async (): Promise<string | null> => {
+  try {
+    const { data } = await (await createClient()).auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) return null;
+    const carga = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")) as { sub?: unknown };
+    return typeof carga.sub === "string" ? carga.sub : null;
+  } catch {
+    return null;
+  }
+});
 
 /**
  * Guarda para el árbol `/cuidar/*` (Modo Cuidador, Fase 3): requiere

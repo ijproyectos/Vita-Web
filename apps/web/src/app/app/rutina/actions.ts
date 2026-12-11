@@ -71,6 +71,8 @@ export async function marcarTomadoAction(medicamentoId: string, tomado: boolean,
   }
   revalidatePath("/app");
   revalidatePath("/app/rutina");
+  // El detalle del remedio también se abre en Mis medicamentos (stock).
+  revalidatePath("/app/medicamentos");
   revalidatePath("/app/modo-simple");
   return { status: "success" };
 }

@@ -22,8 +22,11 @@ export default async function RutinaSimplePage(props: PageProps<"/app/modo-simpl
   const params = await props.searchParams;
   const abrir = Array.isArray(params?.abrir) ? params.abrir[0] : params?.abrir;
 
-  const hoy = await medicamentos.listarHoy(supabase, usuario.id);
-  const omitidas = await medicamentos.idsOmitidas(supabase, hoy.map((m) => m.id), medicamentos.fechaEnAR());
+  // Remedios y "No la tomé" en el mismo viaje.
+  const [hoy, omitidas] = await Promise.all([
+    medicamentos.listarHoy(supabase, usuario.id),
+    medicamentos.idsOmitidasDePersona(supabase, usuario.id, medicamentos.fechaEnAR()),
+  ]);
   const ahora = medicamentos.horaEnAR();
   const { enGrupo } = proximoGrupoPendiente(hoy.filter((m) => !omitidas.has(m.id)), ahora);
   const filas = filasHoy(hoy, omitidas, new Set(enGrupo.map((m) => m.id)), ahora);

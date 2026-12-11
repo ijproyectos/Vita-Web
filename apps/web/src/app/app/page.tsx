@@ -12,7 +12,7 @@ import * as inventarioNucleo from "@/lib/inventario/nucleo";
 import { AvisoRecordatorio } from "@/components/vita/aviso-recordatorio";
 import { InstalarVita } from "@/components/vita/instalar-vita";
 import { NudgeVita } from "@/components/vita/nudge-vita";
-import { listarRecordatoriosPendientes } from "@/lib/notificaciones/recordatorios";
+import { idsRecordadosHoy, recordatoriosPendientesDe } from "@/lib/notificaciones/recordatorios";
 import { contarNoLeidos, listarPedidosAyudaPendientes } from "@/lib/notificaciones/avisos";
 import { TarjetasPedidoAyuda } from "@/components/vita/tarjeta-pedido-ayuda";
 import { TarjetaObservaciones } from "@/components/vita/observaciones-ui";
@@ -21,7 +21,7 @@ import { listarObservaciones } from "@/lib/observaciones/nucleo";
 import { fechaConOffset, fechaDeHoyISO, formatoFechaCorta, saludoEnAR } from "@/lib/rutina/formato";
 import { VitaIcon } from "@/lib/vita-icons";
 import { esVistaSoloMirar } from "@/lib/familia/solo-mirar";
-import { obtenerOpcionesPerfil, obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerOpcionesPerfil, obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { EncabezadoPerfil, PastillaLector } from "@/components/vita/encabezado-perfil";
 import { TarjetaAvisosApagados } from "@/components/vita/tarjeta-avisos-apagados";
 import { TarjetaDosisVencida, type DosisVencida } from "@/components/vita/tarjeta-dosis-vencida";
@@ -39,6 +39,7 @@ import { TurnosHome } from "./turnos-home";
 import { InicioSoloMirar } from "./inicio-solo-mirar";
 
 export default async function HomePage(props: PageProps<"/app">) {
+  precargarPerfilActivo();
   const usuario = await requireUser();
   const supabase = await createClient();
   // Familia: los datos son del perfil activo (propio o de alguien que cuido);
@@ -61,7 +62,7 @@ export default async function HomePage(props: PageProps<"/app">) {
   }
   if (destino === "modo-simple") redirect("/app/modo-simple");
 
-  const [perfil, medsHoy, todosLosMeds, adherencia, turnosProximos, grupos, noLeidos, pedidosAyuda, observaciones] = await Promise.all([
+  const [perfil, medsHoy, todosLosMeds, adherencia, turnosProximos, grupos, noLeidos, pedidosAyuda, observaciones, deAyer, omitidasHoy, recordados] = await Promise.all([
     obtenerPerfilCacheado(pid),
     medicamentos.listarHoy(supabase, pid),
     medicamentos.listarTodos(supabase, pid),
@@ -73,10 +74,14 @@ export default async function HomePage(props: PageProps<"/app">) {
     listarPedidosAyudaPendientes(supabase, usuario.id),
     // "vita notó…": observaciones por reglas del perfil activo (vacío sin la migración 062).
     listarObservaciones(supabase, pid),
+    // Dosis de ayer todavía sin marcar (hasta las 00:30 AR).
+    medicamentos.listarVencidasDeAyer(supabase, pid),
+    // "No la tomé" (057) no es una dosis vencida sin confirmar. Por persona: no espera a la lista de remedios.
+    medicamentos.idsOmitidasDePersona(supabase, pid, medicamentos.fechaEnAR()),
+    // Los recordatorios ("te recordó X") son para la persona logueada.
+    activo.esPropio ? idsRecordadosHoy(supabase, usuario.id) : Promise.resolve(new Set<string>()),
   ]);
-
-  // Los recordatorios ("te recordó X") son para la persona logueada.
-  const recordatorios = activo.esPropio ? await listarRecordatoriosPendientes(supabase, usuario.id, medsHoy) : [];
+  const recordatorios = recordatoriosPendientesDe(medsHoy, recordados);
 
   // Tira de poco stock (V7): el medicamento con menos pastillas, "alcanzan hasta el jueves".
   const stockBajo: ItemStockBajo[] = grupos
@@ -95,9 +100,6 @@ export default async function HomePage(props: PageProps<"/app">) {
 
   // Dosis de hoy que ya pasaron de hora sin marcar.
   const ahora = medicamentos.horaEnAR();
-  const deAyer = await medicamentos.listarVencidasDeAyer(supabase, pid);
-  // "No la tomé" (057) no es una dosis vencida sin confirmar.
-  const omitidasHoy = await medicamentos.idsOmitidas(supabase, medsHoy.map((m) => m.id), medicamentos.fechaEnAR());
   const vencidas: DosisVencida[] = [
     // Hasta las 00:30 AR, las de ayer que quedaron sin tomar van primero.
     ...[...deAyer]

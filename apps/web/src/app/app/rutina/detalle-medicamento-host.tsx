@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { claveMedicamento } from "@/lib/inventario/tipos";
 import { colorChipPorIndice } from "@/lib/perfil/tipos";
@@ -27,7 +26,6 @@ export function DetalleMedicamentoHost({
   onEditar?: (id: string) => void;
   onCerrar: () => void;
 }) {
-  const router = useRouter();
   const [pendiente, startTransition] = useTransition();
   const [local, setLocal] = useState<Record<string, boolean>>({});
 
@@ -51,7 +49,7 @@ export function DetalleMedicamentoHost({
           toast.error(r.message);
           return;
         }
-        router.refresh();
+        // La acción ya actualiza esta pantalla (revalidatePath): sin router.refresh(), que la volvía a pedir entera.
       } catch {
         setLocal((p) => ({ ...p, [id]: !nuevo }));
         toast.error("No se pudo registrar la toma.");

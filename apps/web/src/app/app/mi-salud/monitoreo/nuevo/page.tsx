@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { BannerPerfil } from "@/components/vita/banner-perfil";
 import * as planesNucleo from "@/lib/mediciones/planes-nucleo";
 import Link from "next/link";
@@ -13,6 +13,7 @@ import { FormularioMonitoreo } from "./formulario";
 const primero = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 export default async function NuevoMonitoreoPage(props: PageProps<"/app/mi-salud/monitoreo/nuevo">) {
+  precargarPerfilActivo();
   await requireUser();
   const activo = await obtenerPerfilActivo();
   if (activo.rol !== "editar") redirect("/app/mi-salud/monitoreo");

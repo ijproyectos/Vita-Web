@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/dal";
 import { rutaVolverAPerfil } from "@/lib/familia/solo-mirar";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { TopBar } from "../../top-bar";
 import { FilaNav, Grupo, Tile } from "../filas";
 import { AccionesDatos } from "./acciones-datos";
@@ -10,6 +10,7 @@ import { personasConDatos } from "./personas";
 // Privacidad y datos (V7): qué guarda vita, descargar los datos (archivo
 // completo), borrar historial viejo, "Para tu médico" y los legales.
 export default async function PrivacidadPage() {
+  precargarPerfilActivo();
   await requireUser();
   const activo = await obtenerPerfilActivo();
   const personas = await personasConDatos();
