@@ -4,7 +4,7 @@ import * as familiaNucleo from "@/lib/familia/nucleo";
 import { rutaVolverAPerfil } from "@/lib/familia/solo-mirar";
 import { obtenerPerfilCacheado } from "@/lib/perfil/cacheado";
 import { COLUMNAS_025 } from "@/lib/perfil/tipos";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { BannerPerfil } from "@/components/vita/banner-perfil";
 import { TopBar } from "../../top-bar";
 import { FormularioContacto } from "./formulario";
@@ -12,6 +12,7 @@ import { FormularioContacto } from "./formulario";
 // Contacto de emergencia (V7): a quién avisar / llamar. Alimenta el botón
 // Ayuda del modo simple.
 export default async function ContactoEmergenciaPage(props: PageProps<"/app/perfil/contacto-emergencia">) {
+  precargarPerfilActivo();
   await requireUser();
   const { persona } = await props.searchParams;
   const activo = await obtenerPerfilActivo();

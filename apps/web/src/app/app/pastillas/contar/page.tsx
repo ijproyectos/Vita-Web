@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import * as inventarioNucleo from "@/lib/inventario/nucleo";
 import { redirect } from "next/navigation";
 import { TopBar } from "../../top-bar";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { BannerPerfil } from "@/components/vita/banner-perfil";
 import { destinoSeguro } from "@/lib/navegacion/destino-seguro";
 import { seCuentaConFoto } from "@/lib/medicamentos/forma";
@@ -12,6 +12,7 @@ import { textoCuotaConteos } from "@/lib/plan-gratis/logica";
 import { FlujoContar, type OpcionMedicamento } from "./flujo-contar";
 
 export default async function ContarPastillasPage(props: PageProps<"/app/pastillas/contar">) {
+  precargarPerfilActivo();
   await requireUser();
   const supabase = await createClient();
   const activo = await obtenerPerfilActivo();

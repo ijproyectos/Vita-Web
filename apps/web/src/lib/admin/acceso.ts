@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { decidirAcceso, esDueno, parsearAdminEmails, type DecisionAcceso, type RolAdmin } from "./decision";
-import { COOKIE_ADMIN, leerSecretoSesion, verificarToken } from "./sesion";
+import { COOKIE_ADMIN, leerSecretoSesion, segundoFactorActivo, verificarToken } from "./sesion";
 
 export type Admin = { id: string; email: string; rol: RolAdmin };
 
@@ -91,14 +91,16 @@ export async function tieneVerificacionVigente(usuario: Pick<User, "id">, email:
  * Guarda del panel /adminvita. Se llama en CADA página, en CADA función de datos y en CADA Server Action del panel,
  * no solo en el layout (los layouts no se vuelven a ejecutar en una navegación del cliente ni protegen las acciones).
  *
- * Dos factores: (1) sesión de Google con un email confirmado que sea dueño (ADMIN_EMAILS) o administrador activo (`administradores`); (2) cookie firmada de verificación
- * por email. Sin (1) va a la pantalla de ingreso; con (1) pero sin (2) va a `/adminvita/verificar`. El deslizamiento
- * de los 30 minutos de inactividad lo hace el proxy (las Server Components no pueden escribir cookies). Los datos
- * nunca se leen antes de que esta guarda pase.
+ * Always required: a Google session with a confirmed email that is an owner (ADMIN_EMAILS) or an active admin
+ * (`administradores`); otherwise it redirects to the sign-in screen. The email code (signed cookie, obtained at
+ * `/adminvita/verificar`) is only required when `ADMIN_EMAIL_2FA=on`. The proxy slides that cookie's 30 minute
+ * inactivity window. No data is read before this guard passes.
  */
 export async function requireAdmin(): Promise<Admin> {
   const { usuario, decision } = await evaluarAccesoAdmin();
   if (!decision.permitido || !usuario) redirect(RUTA_INGRESO_ADMIN);
-  if (!(await tieneVerificacionVigente(usuario, decision.email))) redirect(RUTA_VERIFICACION_ADMIN);
+  if (segundoFactorActivo(process.env.ADMIN_EMAIL_2FA) && !(await tieneVerificacionVigente(usuario, decision.email))) {
+    redirect(RUTA_VERIFICACION_ADMIN);
+  }
   return { id: usuario.id, email: decision.email, rol: decision.rol };
 }

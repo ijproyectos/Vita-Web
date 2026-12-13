@@ -1,7 +1,7 @@
 import { requireUser } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
 import * as familiaNucleo from "@/lib/familia/nucleo";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { colorPorDefecto } from "@/lib/familia/colores";
 import { TopBar } from "../../top-bar";
 import { cupoCuidadoresDe } from "@/lib/plan-gratis/nucleo";
@@ -11,6 +11,7 @@ import { FormularioInvitar, type PersonaInvitable } from "./formulario";
 // ofrecen las personas sobre las que el usuario puede invitar: él mismo y los
 // perfiles a su cargo con permiso Admin que además gestiona (RPC de 027).
 export default async function InvitarCuidadorPage(props: PageProps<"/app/familia/invitar">) {
+  precargarPerfilActivo();
   const usuario = await requireUser();
   const { persona } = await props.searchParams;
   const supabase = await createClient();

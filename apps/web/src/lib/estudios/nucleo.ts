@@ -198,18 +198,9 @@ export async function listar(supabase: Cliente, usuarioId: string): Promise<Estu
     .order("created_at", { ascending: false });
 
   if (error) throw new Error(`No se pudieron leer los estudios: ${error.message}`);
-  const estudios = (data as Estudio[]).map((e) => ({ ...e, valores: normalizarValores(e.valores) }));
-
-  const conUrl = await Promise.all(
-    estudios.map(async (e) => {
-      const { data: firmada } = await supabase.storage
-        .from(BUCKET)
-        .createSignedUrl(e.archivo_path, VENCIMIENTO_URL_SEGUNDOS);
-      return { ...e, urlFirmada: firmada?.signedUrl ?? null };
-    })
-  );
-
-  return conUrl;
+  // Sin URL firmada: la lista no muestra el archivo (lo abre el detalle, que firma el suyo con `obtener`). Firmar
+  // cada estudio acá costaba un pedido más por estudio y una tanda más en Mi Salud.
+  return (data as Estudio[]).map((e) => ({ ...e, valores: normalizarValores(e.valores), urlFirmada: null }));
 }
 
 /**

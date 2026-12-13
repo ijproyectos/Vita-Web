@@ -38,6 +38,9 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // pdfjs (leer el texto de los PDF de estudios protegidos) se carga desde
+  // node_modules tal cual: empaquetado, su worker no se resuelve.
+  serverExternalPackages: ["pdfjs-dist"],
   experimental: {
     // Default es 1mb — no alcanza para subir la foto de un estudio médico
     // desde la cámara (Server Action subirEstudioAction).

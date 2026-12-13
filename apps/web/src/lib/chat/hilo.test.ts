@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { armarPagina, dentroDeVentana, diaEnAR, elegirSesionActiva, etiquetaDiaChat, inicioVentanaChat, separadorAntes } from "./hilo";
+import { armarPagina, dentroDeVentana, diaEnAR, elegirSesionActiva, etiquetaDiaChat, hayMensajesDeHoy, inicioVentanaChat, separadorAntes } from "./hilo";
 
 // 2026-11-06 15:00 AR = 18:00 UTC
 const AHORA = Date.UTC(2026, 10, 6, 18, 0, 0);
@@ -69,5 +69,20 @@ describe("elegirSesionActiva", () => {
   });
   it("sin sesiones -> null (hay que crear una)", () => {
     expect(elegirSesionActiva([])).toBeNull();
+  });
+});
+
+describe("hayMensajesDeHoy", () => {
+  // 2026-12-05 10:00 AR = 13:00 UTC.
+  const ahora = Date.parse("2026-12-05T13:00:00Z");
+  it("sin mensajes de hoy: bienvenida", () => {
+    expect(hayMensajesDeHoy([], ahora)).toBe(false);
+    expect(hayMensajesDeHoy([{ timestamp: "2026-12-04T22:00:00Z" }], ahora)).toBe(false);
+  });
+  it("con un mensaje de hoy (hora AR): conversación", () => {
+    expect(hayMensajesDeHoy([{ timestamp: "2026-12-04T22:00:00Z" }, { timestamp: "2026-12-05T03:30:00Z" }], ahora)).toBe(true);
+  });
+  it("las 23:30 AR de ayer (ya mañana en UTC) no cuentan como hoy", () => {
+    expect(hayMensajesDeHoy([{ timestamp: "2026-12-05T02:30:00Z" }], ahora)).toBe(false);
   });
 });

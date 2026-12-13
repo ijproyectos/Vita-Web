@@ -1,6 +1,6 @@
 import { requireUser } from "@/lib/dal";
 import { redirect } from "next/navigation";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { BannerPerfil } from "@/components/vita/banner-perfil";
 import { TopBar } from "../../top-bar";
 import { createClient } from "@/lib/supabase/server";
@@ -11,6 +11,7 @@ import { LineaCupoPlan, TarjetaLimitePlan } from "@/components/vita/tarjeta-limi
 import { FormularioAgregarEstudio } from "./formulario";
 
 export default async function AgregarEstudioPage() {
+  precargarPerfilActivo();
   await requireUser();
   // Familia: se carga para el perfil activo; con permiso "ver" no hay alta.
   const activo = await obtenerPerfilActivo();

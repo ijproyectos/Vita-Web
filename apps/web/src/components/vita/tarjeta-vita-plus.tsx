@@ -2,15 +2,20 @@ import Link from "next/link";
 import { VitaIcon } from "@/lib/vita-icons";
 import { createClient } from "@/lib/supabase/server";
 import { obtenerEstadoVitaPlus } from "@/lib/vita-plus/nucleo";
-import { fechaLarga } from "@/lib/vita-plus/planes";
+import { fechaLarga, type EstadoVitaPlus } from "@/lib/vita-plus/planes";
 import { VMark } from "./v-mark";
 
 // Tarjeta de vita+ en Perfil y Familia (V7, variante clara). Sin suscripción invita a probarlo; con vita+
 // vigente muestra "Sos vita+ · hasta <fecha>". Ambas llevan a la pantalla de vita+ (donde se cancela).
 // En Familia (`familia`) es la del diseño: "Sumar cuidadores es parte de vita+", solo sin vita+ (sin la
 // "prueba gratis de 7 días" del diseño: no existe). `nombre`: la primera persona a cargo.
-export async function TarjetaVitaPlus({ familia = false, nombre }: { familia?: boolean; nombre?: string | null } = {}) {
-  const estado = await obtenerEstadoVitaPlus(await createClient());
+// `estado`: si la página ya lo pidió junto con lo demás (un viaje menos a la base); si no, se pide acá.
+export async function TarjetaVitaPlus({
+  familia = false,
+  nombre,
+  estado: estadoDado,
+}: { familia?: boolean; nombre?: string | null; estado?: EstadoVitaPlus } = {}) {
+  const estado = estadoDado ?? (await obtenerEstadoVitaPlus(await createClient()));
   if (familia && estado.activo) return null;
   const hasta = estado.activo && !estado.permanente && estado.venceAt ? fechaLarga(estado.venceAt) : null;
   return (

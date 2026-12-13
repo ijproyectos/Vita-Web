@@ -78,3 +78,12 @@ export function elegirSesionActiva<T extends { id: string; created_at: string }>
   }
   return mejor;
 }
+
+/**
+ * Decisión del usuario (2026-12-05): la primera vez del día vita abre con la bienvenida; si ya se charló hoy (día AR),
+ * abre en la conversación. Solo cambia lo que se ve: vita se sigue acordando de todo (el contexto del modelo lo arma el servidor, no esta pantalla).
+ */
+export function hayMensajesDeHoy(mensajes: { timestamp: string }[], ahoraMs: number): boolean {
+  const hoy = diaEnAR(new Date(ahoraMs).toISOString());
+  return mensajes.some((m) => diaEnAR(m.timestamp) === hoy);
+}

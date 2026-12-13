@@ -151,8 +151,8 @@ export function ListaAvisos({
       } catch {
         // marcar como leído es secundario: igual se navega.
       }
+      // Sin url: marcarAvisoLeidoAction ya actualiza esta pantalla (revalidatePath).
       if (item.url && item.url.startsWith("/")) router.push(item.url);
-      else router.refresh();
     });
   }
 
@@ -161,7 +161,7 @@ export function ListaAvisos({
       try {
         const r = await marcarTodosLeidosAction();
         if (r.status === "error") toast.error(r.message);
-        else router.refresh();
+        // Bien: la acción ya actualiza esta pantalla (revalidatePath).
       } catch {
         toast.error("No pudimos marcar los avisos como leídos.");
       }

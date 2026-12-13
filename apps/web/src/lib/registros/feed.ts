@@ -1,5 +1,6 @@
 import { diaYMes, fechaISOEnAR } from "@/lib/rutina/formato";
 import { TIPO_PDF, type EstudioConUrl } from "@/lib/estudios/tipos";
+import { fechaCortaConAnio, fechaDeSubida } from "@/lib/estudios/subida";
 import { formatearValor, hrefDetalleMetrica, metaDe, type Medicion } from "@/lib/mediciones/tipos";
 import type { Consulta, RegistroSalud, Vacuna } from "./tipos";
 
@@ -14,32 +15,45 @@ function cuando(fechaISO: string): string {
   return `${dia.padStart(2, "0")} ${mes.toLowerCase()}`;
 }
 
+/** Una fila de estudio; `hoy` es la fecha AR "YYYY-MM-DD". */
+export function filaDeEstudio(e: EstudioConUrl, hoy: string): RegistroSalud {
+  const subida = fechaDeSubida(e.created_at);
+  const fecha = e.fecha ?? subida;
+  const resumenValores = e.valores
+    .slice(0, 2)
+    .map((v) => `${v.nombre} ${v.valor}`)
+    .join(" · ");
+  const sinDatos =
+    e.estado === "error"
+      ? "vita no pudo leer los datos; el archivo quedó guardado"
+      : subida === hoy
+        ? "Cargado hoy"
+        : `Cargado el ${fechaCortaConAnio(subida)}`;
+  return {
+    clave: `estudio-${e.id}`,
+    cat: "estudio",
+    titulo: e.tipo ?? "Estudio sin identificar",
+    sub: resumenValores || e.resumen || sinDatos,
+    cuando: cuando(fecha),
+    orden: `${fecha}|${e.created_at}`,
+    origen: "manual",
+    adjunto: e.archivo_tipo === TIPO_PDF ? "PDF" : "FOTO",
+    href: `/app/mi-salud/estudios/${e.id}`,
+  };
+}
+
 export function armarFeed(datos: {
   estudios: EstudioConUrl[];
   mediciones: Medicion[];
   consultas: Consulta[];
   vacunas: Vacuna[];
+  /** Fecha AR de hoy; se inyecta en las pruebas. */
+  hoy?: string;
 }): RegistroSalud[] {
   const items: RegistroSalud[] = [];
 
-  for (const e of datos.estudios) {
-    const fecha = e.fecha ?? e.created_at.slice(0, 10);
-    const resumenValores = e.valores
-      .slice(0, 2)
-      .map((v) => `${v.nombre} ${v.valor}`)
-      .join(" · ");
-    items.push({
-      clave: `estudio-${e.id}`,
-      cat: "estudio",
-      titulo: e.tipo ?? "Estudio sin identificar",
-      sub: resumenValores || e.resumen || (e.estado === "error" ? "vita no pudo leer los datos; el archivo quedó guardado" : "Cargado hoy"),
-      cuando: cuando(fecha),
-      orden: `${fecha}|${e.created_at}`,
-      origen: "manual",
-      adjunto: e.archivo_tipo === TIPO_PDF ? "PDF" : "FOTO",
-      href: `/app/mi-salud/estudios/${e.id}`,
-    });
-  }
+  const hoy = datos.hoy ?? fechaISOEnAR();
+  for (const e of datos.estudios) items.push(filaDeEstudio(e, hoy));
 
   for (const m of datos.mediciones.slice(0, 30)) {
     const meta = metaDe(m);
