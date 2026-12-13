@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/dal";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { BannerPerfil } from "@/components/vita/banner-perfil";
 import { MAX_NOMBRE_OTRA, MAX_UNIDAD_OTRA, esTipoMedicion, formatearValor, metaDe, volverSeguro, type TipoRegistrable } from "@/lib/mediciones/tipos";
 import { esDeLaMetrica } from "@/lib/mediciones/plan";
@@ -10,6 +10,7 @@ import { TopBar } from "../../../top-bar";
 import { FormularioMedicion } from "./formulario";
 
 export default async function AgregarMedicionPage(props: PageProps<"/app/mi-salud/monitoreo/agregar">) {
+  precargarPerfilActivo();
   await requireUser();
   // Familia: se carga para el perfil activo; con permiso "ver" no hay alta.
   const activo = await obtenerPerfilActivo();

@@ -6,7 +6,8 @@ import { requireUser } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
 import * as familiaNucleo from "@/lib/familia/nucleo";
 import * as perfilNucleo from "@/lib/perfil/nucleo";
-import { COOKIE_PERFIL_ACTIVO, OPCIONES_COOKIE_PERFIL, esPerfilValido } from "@/lib/familia/perfil-activo";
+import { COOKIE_PERFIL_ACTIVO, OPCIONES_COOKIE_PERFIL, esPerfilValido, estadosDeFamilia } from "@/lib/familia/perfil-activo";
+import type { EstadoHoyPerfil } from "@/lib/familia/tipos";
 import { hayPersonaConNombre } from "@/lib/familia/solo-mirar";
 import { enviarInvitacionPorMail } from "@/lib/cuidadores/correo";
 import { urlDeInvitacion } from "@/lib/acceso-codigo/enlace";
@@ -26,6 +27,16 @@ import { CONDICIONES } from "@/lib/onboarding/catalogo-condiciones";
 
 function revalidarApp() {
   revalidatePath("/app", "layout");
+}
+
+/** Línea de estado de cada persona del selector, pedida al abrirlo. Nunca lanza: vacío = el selector usa el texto fijo. */
+export async function estadosSelectorAction(): Promise<Record<string, EstadoHoyPerfil>> {
+  await requireUser();
+  try {
+    return await estadosDeFamilia();
+  } catch {
+    return {};
+  }
 }
 
 /** Cambia el perfil activo (cookie). `id` = propio o alguien con vínculo aceptado. */

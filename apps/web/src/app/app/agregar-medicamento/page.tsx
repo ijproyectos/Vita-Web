@@ -1,6 +1,6 @@
 import { requireUser } from "@/lib/dal";
 import { redirect } from "next/navigation";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { BannerPerfil } from "@/components/vita/banner-perfil";
 import { TopBar } from "../top-bar";
 import { VitaShortcutButton } from "../vita-shortcut-button";
@@ -11,6 +11,7 @@ function primero(v: string | string[] | undefined): string {
 }
 
 export default async function AgregarMedicamentoPage(props: PageProps<"/app/agregar-medicamento">) {
+  precargarPerfilActivo();
   await requireUser();
   // Familia: se carga para el perfil activo; con permiso "ver" no hay alta.
   const activo = await obtenerPerfilActivo();

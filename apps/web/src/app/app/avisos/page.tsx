@@ -7,10 +7,10 @@ import * as perfilNucleo from "@/lib/perfil/nucleo";
 import * as inventarioNucleo from "@/lib/inventario/nucleo";
 import { AvisoStockBajo } from "@/components/vita/aviso-stock-bajo";
 import { AvisoRecordatorio } from "@/components/vita/aviso-recordatorio";
-import { listarRecordatoriosPendientes } from "@/lib/notificaciones/recordatorios";
+import { idsRecordadosHoy, recordatoriosPendientesDe } from "@/lib/notificaciones/recordatorios";
 import { listarAvisos } from "@/lib/notificaciones/avisos";
 import { listarFamilia } from "@/lib/familia/nucleo";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { esVistaSoloMirar } from "@/lib/familia/solo-mirar";
 import { colorPorDefecto } from "@/lib/familia/colores";
 import { VitaIcon } from "@/lib/vita-icons";
@@ -30,18 +30,21 @@ function diaCorto(d: Date): string {
 // grupos por persona (los avisos de una persona cuidada tienen persona_id), más lo que ya
 // existía como banners vivos — recordatorios de un familiar y stock bajo.
 export default async function AvisosPage() {
+  precargarPerfilActivo();
   const usuario = await requireUser();
   const supabase = await createClient();
 
-  const [medsHoy, inventarios, avisos, familia, nombrePropio] = await Promise.all([
+  // Todo en un solo viaje (antes recordatorios y formas esperaban a lo demás).
+  const [medsHoy, inventarios, avisos, familia, nombrePropio, recordados, formas] = await Promise.all([
     medicamentos.listarHoy(supabase, usuario.id),
     inventarioNucleo.listarSeguro(supabase, usuario.id),
     listarAvisos(supabase, usuario.id),
     listarFamilia(supabase),
     perfilNucleo.obtenerNombre(supabase, usuario.id),
+    idsRecordadosHoy(supabase, usuario.id),
+    inventarioNucleo.formasDeInventarios(supabase, usuario.id),
   ]);
-  const recordatorios = await listarRecordatoriosPendientes(supabase, usuario.id, medsHoy);
-  const formas = await inventarioNucleo.formasDeInventarios(supabase, usuario.id);
+  const recordatorios = recordatoriosPendientesDe(medsHoy, recordados);
   const stockBajo = inventarioNucleo.filtrarStockBajo(inventarios).map((i) => ({ ...i, forma: formas.get(i.id) }));
   // Un Lector no tiene "Mis pastillas" (actúa sobre otro perfil): el banner solo informa.
   const soloMirar = esVistaSoloMirar(await obtenerPerfilActivo());

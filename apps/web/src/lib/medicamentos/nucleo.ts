@@ -147,19 +147,14 @@ export async function listarHoy(
   supabase: Cliente,
   usuarioId: string
 ): Promise<MedicamentoConToma[]> {
-  const todos = await listarTodos(supabase, usuarioId);
+  // Remedios y tomas de hoy en el MISMO viaje a la base (antes las tomas esperaban a la lista de remedios para
+  // filtrar por id): se piden todas las de la persona en el día y se cruzan acá.
+  const [todos, { data: tomas, error }] = await Promise.all([
+    listarTodos(supabase, usuarioId),
+    supabase.from("medicamentos_tomas").select("id, medicamento_id, tomado").eq("usuario_id", usuarioId).eq("fecha", fechaDeHoy()),
+  ]);
   const deHoy = todos.filter(aplicaHoy);
   if (deHoy.length === 0) return [];
-
-  const { data: tomas, error } = await supabase
-    .from("medicamentos_tomas")
-    .select("id, medicamento_id, tomado")
-    .eq("usuario_id", usuarioId)
-    .eq("fecha", fechaDeHoy())
-    .in(
-      "medicamento_id",
-      deHoy.map((m) => m.id)
-    );
 
   if (error) throw new Error(`No se pudieron leer las tomas de hoy: ${error.message}`);
 
@@ -936,6 +931,26 @@ export async function idsOmitidas(supabase: Cliente, medicamentoIds: string[], f
 }
 
 /**
+ * Lo mismo que `idsOmitidas`, pero por persona y no por ids de remedio: así se puede pedir en el mismo viaje que la
+ * lista de remedios (sin esperarla). Nunca lanza: sin la 057 o con error, vacío.
+ */
+export async function idsOmitidasDePersona(supabase: Cliente, usuarioId: string, fecha: string): Promise<Set<string>> {
+  try {
+    const { data, error } = await supabase
+      .from("medicamentos_tomas")
+      .select("medicamento_id")
+      .eq("usuario_id", usuarioId)
+      .eq("fecha", fecha)
+      .eq("tomado", false)
+      .not("omitida_at", "is", null);
+    if (error) return new Set();
+    return new Set(((data ?? []) as { medicamento_id: string }[]).map((t) => t.medicamento_id));
+  } catch {
+    return new Set();
+  }
+}
+
+/**
  * Descuenta (-1) o devuelve (+1) una toma del inventario del medicamento, si
  * tiene uno — la RPC multiplica por `pastillas_por_toma` del lado de la DB.
  * Nunca lanza (ver `ajustarStock`).
@@ -980,20 +995,18 @@ export async function calcularAdherencia(
   usuarioId: string,
   dias = 7
 ): Promise<ResumenAdherencia> {
-  const medicamentos = await listarTodos(supabase, usuarioId);
-  if (medicamentos.length === 0) {
-    return { porcentaje: 0, rachaDias: 0, medicamentos: [] };
-  }
-
   const ahora = new Date();
   const diasVentana = diasDeAdherencia(ahora, dias);
   const desdeStr = diasVentana[diasVentana.length - 1].fecha;
 
-  const { data: tomas, error } = await supabase
-    .from("medicamentos_tomas")
-    .select("medicamento_id, fecha, tomado")
-    .eq("usuario_id", usuarioId)
-    .gte("fecha", desdeStr);
+  // Remedios y tomas de la ventana en el MISMO viaje (antes las tomas esperaban a la lista de remedios).
+  const [medicamentos, { data: tomas, error }] = await Promise.all([
+    listarTodos(supabase, usuarioId),
+    supabase.from("medicamentos_tomas").select("medicamento_id, fecha, tomado").eq("usuario_id", usuarioId).gte("fecha", desdeStr),
+  ]);
+  if (medicamentos.length === 0) {
+    return { porcentaje: 0, rachaDias: 0, medicamentos: [] };
+  }
 
   if (error) throw new Error(`No se pudo calcular la adherencia: ${error.message}`);
 

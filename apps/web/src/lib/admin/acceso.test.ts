@@ -41,6 +41,26 @@ describe("requireAdmin", () => {
     cookieGet.mockReturnValue(undefined);
     process.env.ADMIN_EMAILS = "ana@example.com, bob@example.com";
     process.env.ADMIN_SESSION_SECRET = SECRETO;
+    process.env.ADMIN_EMAIL_2FA = "on";
+  });
+
+  describe("email code disabled (default)", () => {
+    beforeEach(() => {
+      delete process.env.ADMIN_EMAIL_2FA;
+    });
+
+    it("lets an allowlisted admin in without the verification cookie", async () => {
+      getUser.mockResolvedValue({ data: { user: { id: "u1", email: "ana@example.com", email_confirmed_at: "x" } }, error: null });
+      await expect(requireAdmin()).resolves.toEqual({ id: "u1", email: "ana@example.com", rol: "dueno" });
+    });
+    it("still rejects an account outside the allowlist", async () => {
+      getUser.mockResolvedValue({ data: { user: { id: "1", email: "eve@example.com", email_confirmed_at: "x" } }, error: null });
+      await expect(requireAdmin()).rejects.toThrow("NEXT_REDIRECT:/adminvita/ingresar");
+    });
+    it("still rejects an unconfirmed email", async () => {
+      getUser.mockResolvedValue({ data: { user: { id: "1", email: "ana@example.com", email_confirmed_at: null } }, error: null });
+      await expect(requireAdmin()).rejects.toThrow("NEXT_REDIRECT:/adminvita/ingresar");
+    });
   });
 
   it("sin sesión -> pantalla de ingreso", async () => {

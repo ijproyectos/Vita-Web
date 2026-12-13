@@ -1,6 +1,6 @@
 import { requireUser } from "@/lib/dal";
 import { rutaVolverAPerfil } from "@/lib/familia/solo-mirar";
-import { obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { obtenerPerfilCacheado } from "@/lib/perfil/cacheado";
 import { esEmailDeCuentaPorCodigo } from "@/lib/acceso-codigo/tipos";
 import { TopBar } from "../../top-bar";
@@ -12,6 +12,7 @@ import { FormCerrarSesion } from "@/components/vita/form-cerrar-sesion";
 // dos pasos (todavía no existe: se dice "Próximamente", sin interruptor
 // falso), datos reales de la sesión y cierre de sesión.
 export default async function SeguridadPage() {
+  precargarPerfilActivo();
   const usuario = await requireUser();
   const activo = await obtenerPerfilActivo();
   const perfil = await obtenerPerfilCacheado(usuario.id).catch(() => null);

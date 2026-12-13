@@ -1,6 +1,6 @@
 import { requireUser } from "@/lib/dal";
 import { rutaVolverAPerfil } from "@/lib/familia/solo-mirar";
-import { obtenerOpcionesPerfil, obtenerPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerOpcionesPerfil, obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { VitaIcon } from "@/lib/vita-icons";
 import { TopBar } from "../../top-bar";
 import { FormularioEliminar } from "./formulario";
@@ -9,6 +9,7 @@ import { FormularioEliminar } from "./formulario";
 // lib/cuenta/nucleo.ts (se valida la sesión en la Server Action y recién ahí
 // se usa el cliente admin).
 export default async function EliminarCuentaPage() {
+  precargarPerfilActivo();
   await requireUser();
   const activo = await obtenerPerfilActivo();
   const opciones = await obtenerOpcionesPerfil();
