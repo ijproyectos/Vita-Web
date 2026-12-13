@@ -12,6 +12,7 @@ import { filasHoy } from "@/lib/modo-simple/seleccion";
 import type { PrefsModoSimple } from "@/lib/modo-simple/tipos";
 import { Pantalla } from "./pantalla";
 import { conRespaldo } from "@/lib/con-respaldo";
+import { listarMisCuidadores } from "@/lib/familia/nucleo";
 
 // Mismo margen de gracia que va a usar el cron de dosis vencidas (PR5,
 // `detectarDosisVencidas(admin, ahora, graciaMin=30)` en el diseño) — acá
@@ -33,10 +34,12 @@ export default async function ModoSimplePage() {
   // esa sección está apagada (antes esperaban a las preferencias: una tanda más). "No la tomé" (057): esas dosis ya no
   // se piden (sin la migración, vacío). Medianoche (00:00-00:30 AR): la dosis de AYER sin tomar va primero, como
   // "Era ayer" en el resto de la app; fuera de la ventana listarVencidasDeAyer no consulta nada.
-  const [hoy, perfil, config, omitidasHoy, vencidasAyer, turnoLeido, medicionesLeidas, medirLeido, turnoProximoLeido] = await Promise.all([
+  const [hoy, perfil, config, cuidadores, omitidasHoy, vencidasAyer, turnoLeido, medicionesLeidas, medirLeido, turnoProximoLeido] = await Promise.all([
     medicamentos.listarHoy(supabase, usuario.id),
     conRespaldo(obtenerPerfilCacheado(usuario.id), null, "el perfil"),
     obtenerPrefs(supabase, usuario.id),
+    // Sin nadie que la cuide en vita, Ayuda llama directo al contacto de emergencia.
+    conRespaldo(listarMisCuidadores(supabase), [], "los cuidadores"),
     medicamentos.idsOmitidasDePersona(supabase, usuario.id, medicamentos.fechaEnAR()),
     medicamentos.listarVencidasDeAyer(supabase, usuario.id),
     conRespaldo(turnoParaMostrar(supabase, usuario.id), null, "el turno"),
@@ -59,7 +62,7 @@ export default async function ModoSimplePage() {
     .filter((m) => !omitidasAyer.has(m.id))
     .sort((a, b) => a.hora_programada.localeCompare(b.hora_programada));
   const fechaDosis = deAyer.length > 0 ? medicamentos.fechaAyerEnAR() : null;
-  const { resto, invalidas } = pendienteHoy;
+  const { resto } = pendienteHoy;
   const enGrupo = deAyer.length > 0 ? deAyer : pendienteHoy.enGrupo;
   const primera = deAyer.length > 0 ? deAyer[0] : pendienteHoy.primera;
   const momento = deAyer.length > 0 ? momentoDelDia(deAyer[0].hora_programada) : pendienteHoy.momento;
@@ -74,6 +77,7 @@ export default async function ModoSimplePage() {
     telefonoAyuda: config.llamar_telefono ?? (perfil?.contacto_emergencia_telefono?.trim() || null),
     nombreAyuda: config.llamar_telefono ? config.llamar_nombre : perfil?.contacto_emergencia_nombre?.trim() || null,
     config: config satisfies PrefsModoSimple,
+    tieneFamilia: cuidadores.length > 0,
     turno,
     mediciones,
     medirAhora: medirQueToca(medirHoy, ahoraHHMM),
@@ -81,9 +85,18 @@ export default async function ModoSimplePage() {
     medsHoy: hoy.map((m) => ({ nombre: m.nombre, hora_programada: m.hora_programada, tomado: m.tomado })),
   };
 
-  // Lista "Hoy" (todas las tomas del día con su estado). Con una dosis de ayer en la tarjeta,
-  // ninguna de hoy es "ahora".
+  // Dosis de hoy de una hora anterior sin marcar: "Te olvidaste…" (con una dosis de ayer en la
+  // tarjeta, ninguna de hoy es "ahora").
   const filas = filasHoy(hoy, omitidasHoy, new Set(fechaDosis ? [] : enGrupo.map((m) => m.id)), ahoraHHMM);
+  const olvidadas = filas.filter((f) => f.estado === "se-paso").map((f) => ({ id: f.id, nombre: f.nombre, hora: f.hora }));
+  // Lo próximo de hoy (pastilla o medición) para "La próxima es a las X".
+  const proximaHora =
+    [
+      ...resto.map((m) => normalizarHora(m.hora_programada) ?? ""),
+      ...medirHoy.filter((i) => i.valor === null).map((i) => i.hora),
+    ]
+      .filter((h) => h > ahoraHHMM)
+      .sort()[0] ?? null;
   const vencida = deAyer.length > 0 || (primera ? medicamentos.esDosisVencida(primera.hora_programada, ahoraHHMM, GRACIA_MIN) : false);
   // Los recordatorios del familiar son de las dosis de hoy: con una de ayer en pantalla no se muestran.
   const recordatorios =
@@ -97,7 +110,6 @@ export default async function ModoSimplePage() {
       // del grupo anterior.
       key={(fechaDosis ? "ayer:" : "") + (enGrupo.map((m) => m.id).join(",") || "descanso")}
       fechaDosis={fechaDosis}
-      filas={filas}
       {...cabecera}
       grupo={enGrupo.map((m) => ({
         id: m.id,
@@ -107,14 +119,8 @@ export default async function ModoSimplePage() {
         horaProgramada: m.hora_programada,
       }))}
       momento={momento}
-      siguientes={resto.filter((m) => (normalizarHora(m.hora_programada) ?? "") > ahoraHHMM).slice(0, 3).map((m) => ({
-        id: m.id,
-        nombre: m.nombre,
-        horaProgramada: m.hora_programada,
-        momento: momentoDelDia(m.hora_programada),
-      }))}
-      porCorregir={invalidas.map((m) => ({ id: m.id, nombre: m.nombre }))}
-      hayMedsHoy={hoy.length > 0}
+      olvidadas={olvidadas}
+      proximaHora={proximaHora}
       vencida={vencida}
       recordatorios={recordatorios}
     />
