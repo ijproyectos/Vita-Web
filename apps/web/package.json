@@ -1,6 +1,6 @@
 {
   "name": "web",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -25,6 +25,7 @@
     "next": "16.3.4",
     "next-themes": "^0.4.6",
     "nodemailer": "^10.1.0",
+    "pdfjs-dist": "^5.6.205",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "server-only": "^0.0.1",
