@@ -21,7 +21,7 @@ import { listarObservaciones } from "@/lib/observaciones/nucleo";
 import { fechaConOffset, fechaDeHoyISO, formatoFechaCorta, saludoEnAR } from "@/lib/rutina/formato";
 import { VitaIcon } from "@/lib/vita-icons";
 import { esVistaSoloMirar } from "@/lib/familia/solo-mirar";
-import { obtenerOpcionesPerfil, obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
+import { obtenerOpcionesPerfil, obtenerPerfilActivo, precargarPerfilActivo, rolSobre } from "@/lib/familia/perfil-activo";
 import { EncabezadoPerfil, PastillaLector } from "@/components/vita/encabezado-perfil";
 import { TarjetaAvisosApagados } from "@/components/vita/tarjeta-avisos-apagados";
 import { TarjetaDosisVencida, type DosisVencida } from "@/components/vita/tarjeta-dosis-vencida";
@@ -36,8 +36,9 @@ import { indicacionDeComida, textoDosis } from "@/lib/medicamentos/tipos";
 import { AvatarPersona } from "@/components/vita/avatar-persona";
 import { nombreConMayuscula } from "@/lib/perfil/formato";
 import { TurnosHome } from "./turnos-home";
-import { TarjetaSumarTurno } from "@/components/vita/tarjeta-sumar-turno";
-import { mostrarSugerenciaTurno } from "@/lib/turnos/sugerir-turno";
+import { TarjetaCompletarPerfiles } from "@/components/vita/tarjeta-completar-perfiles";
+import { dentroDeVentanaCompletar, pendientesCompletar } from "@/lib/inicio/completar-perfiles";
+import * as planesNucleo from "@/lib/mediciones/planes-nucleo";
 import { InicioSoloMirar } from "./inicio-solo-mirar";
 
 export default async function HomePage(props: PageProps<"/app">) {
@@ -113,6 +114,16 @@ export default async function HomePage(props: PageProps<"/app">) {
       .map((m) => ({ id: m.id, nombre: m.nombre, dosis: textoDosis(m), hora: m.hora_programada.slice(0, 5) })),
   ];
 
+  // "Completá los perfiles": una sola tarjeta, solo en tu propia vista, para
+  // toda la familia (lo que el onboarding ya no pregunta: turnos y mediciones).
+  const completar = activo.esPropio
+    ? pendientesCompletar({
+        onboardingCompletadoAt: perfil?.onboarding_completado_at,
+        ahora: new Date(),
+        personas: await personasACompletar(supabase, opciones, perfil?.onboarding_completado_at),
+      })
+    : null;
+
   // Primera vez: ni remedios ni turnos cargados.
   const primeraVez = todosLosMeds.length === 0 && turnosProximos.length === 0;
 
@@ -168,12 +179,14 @@ export default async function HomePage(props: PageProps<"/app">) {
 
       {activo.esPropio && <TarjetaAvisosApagados />}
 
-      {mostrarSugerenciaTurno({
-        onboardingCompletadoAt: perfil?.onboarding_completado_at,
-        ahora: new Date(),
-        hayTurnos: turnosProximos.length > 0,
-        puedeEditar,
-      }) && <TarjetaSumarTurno personaId={pid} nombre={activo.esPropio ? null : nombre} />}
+      {completar && (
+        <TarjetaCompletarPerfiles
+          usuarioId={usuario.id}
+          pendientes={completar}
+          colores={Object.fromEntries(opciones.map((o) => [o.id, o.color]))}
+          conFamilia={opciones.length > 1}
+        />
+      )}
 
       <TarjetaObservaciones items={aItemsObservacion(observaciones)} puedeDescartar={puedeEditar} />
 
@@ -278,4 +291,26 @@ export default async function HomePage(props: PageProps<"/app">) {
 // "jueves": nombre del día de la semana de una fecha AR (para "alcanzan hasta el jueves").
 function nombreDelDia(fechaISO: string): string {
   return new Intl.DateTimeFormat("es-AR", { weekday: "long", timeZone: "UTC" }).format(new Date(`${fechaISO}T12:00:00Z`));
+}
+
+/**
+ * Turnos y monitoreos de cada persona, solo si la cuenta está dentro de la
+ * ventana de "Completá los perfiles" (si no, no se lee nada de más).
+ */
+async function personasACompletar(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  opciones: { id: string; nombre: string; esPropio: boolean }[],
+  onboardingCompletadoAt: string | null | undefined
+) {
+  if (!dentroDeVentanaCompletar(onboardingCompletadoAt, new Date())) return [];
+  return Promise.all(
+    opciones.map(async (o) => {
+      const [rol, turnos, planes] = await Promise.all([
+        o.esPropio ? Promise.resolve("editar" as const) : rolSobre(o.id).catch(() => null),
+        turnosNucleo.listarProximos(supabase, o.id, 1).catch(() => [{}]),
+        planesNucleo.listarSeguro(supabase, o.id),
+      ]);
+      return { id: o.id, nombre: o.nombre, esPropio: o.esPropio, puedeEditar: rol === "editar", tieneTurnos: turnos.length > 0, tieneMonitoreo: planes.length > 0 };
+    })
+  );
 }

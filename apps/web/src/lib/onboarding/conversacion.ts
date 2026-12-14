@@ -70,15 +70,14 @@ function pesoNacimiento(n: Nacimiento | null): number {
   return 0;
 }
 
-/** Primer paso sin contestar, en el orden de la charla; null = no falta nada. Los turnos no se preguntan. */
+/** Primer paso sin contestar, en el orden de la charla; null = no falta nada. Turnos y mediciones no se preguntan. */
 export function proximoPaso(e: EstadoPersona): PasoConversacion | null {
   if (!e.nacimientoRespondido) return "nacimiento";
   if (e.condiciones === null) return "condiciones";
   if (e.alergias === null) return "alergias";
   if (!e.remediosRespondido) return "remedios";
-  // Los turnos ya no se preguntan en la charla (decisión 2026-12-14): Inicio
-  // los ofrece 3 h después del onboarding (TarjetaSumarTurno).
-  if (!e.medicionesRespondido) return "mediciones";
+  // Turnos y mediciones ya no se preguntan en la charla (decisión 2026-12-14):
+  // Inicio los ofrece 3 h después en "Completá los perfiles".
   return null;
 }
 
