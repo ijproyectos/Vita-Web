@@ -179,12 +179,15 @@ function armarPregunta(paso: PasoConversacion, quien: string | null): { textos: 
 function armarArranque(usoApp: UsoApp, estadoVos: EstadoPersona): { mensajes: Mensaje[]; vista: Vista } {
   if (usoApp !== "yo") {
     return {
-      mensajes: [{ id: "vita-0", from: "vita", texto: "¡Hola! Soy vita. Empecemos por la persona que cuidás. ¿Quién es?" }],
+      mensajes: [
+        { id: "vita-0", from: "vita", texto: "¡Hola! Soy vita. Te hago unas preguntas cortas. Lo que no sepas o no quieras contestar ahora, lo podés completar después." },
+        { id: "vita-1", from: "vita", texto: "Empecemos por la persona que cuidás. ¿Quién es?" },
+      ],
       vista: { tipo: "relacion" },
     };
   }
   const retoma = JSON.stringify(estadoVos) !== JSON.stringify(estadoVacio());
-  const textos = ["¡Hola! Soy vita.", retoma ? "Retomamos donde quedamos." : "Te hago unas preguntas cortas para armar tu perfil. Podés saltear cualquiera."];
+  const textos = ["¡Hola! Soy vita.", retoma ? "Retomamos donde quedamos." : "Te hago unas preguntas cortas para armar tu perfil. Podés saltear cualquiera y completarla después."];
   const paso = proximoPaso(estadoVos);
   let vista: Vista;
   if (!paso) {
@@ -775,7 +778,7 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
     if (c === "persona") {
       const nombre = nombrePersona ?? "esa persona";
       decir(
-        `¡Listo, el perfil de ${nombre} está creado! ¿Querés compartirle un código a ${nombre}? Así ve sus remedios y turnos desde su celu, y vos te enterás si los toma.`
+        `¡Listo, el perfil de ${nombre} está creado! Lo que falte lo podés completar después desde su perfil. ¿Querés compartirle un código a ${nombre}? Así ve sus remedios y turnos desde su celu, y vos te enterás si los toma.`
       );
       setVista({ tipo: "compartir" });
       return;
