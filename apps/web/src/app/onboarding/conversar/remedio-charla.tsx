@@ -11,6 +11,8 @@ import { MOMENTOS_SELECTOR } from "@/lib/medicamentos/comidas";
 import { CONFIG_FORMA, frecuenciaDeTomas, type FormaMedicamento } from "@/lib/medicamentos/forma";
 import { resumenCuando, CUANDO_INICIAL, fechaFinDe, fechaHoyAR, type CuandoForm } from "@/lib/medicamentos/cuando";
 import type { EstadoAccion } from "@/lib/acciones";
+import { drogaDeMarca } from "@/lib/medicamentos/catalogo";
+import type { RemedioDictado } from "@/lib/onboarding/conversacion";
 import { MAX_HORAS_MED, siguienteHoraMed, textoVeces } from "./medicamento-guiado";
 
 // Alta de un remedio DENTRO de la charla: los mismos datos que "Agregar
@@ -39,17 +41,26 @@ export function TarjetaRemedioCharla({
   onGuardado,
   onListo,
   onCancelar,
+  dictados = [],
   ...props
 }: PropsCharla & {
   onGuardado: (r: RemedioGuardado) => void;
   onListo: (guardados: RemedioGuardado[]) => void;
   /** "Ahora no" antes de guardar ninguno. */
   onCancelar: () => void;
+  /** Remedios dictados o escritos en la charla: se abren de a uno con el nombre ya puesto. */
+  dictados?: RemedioDictado[];
 }) {
   const [guardados, setGuardados] = useState<RemedioGuardado[]>([]);
   const [abierto, setAbierto] = useState(true);
   const [n, setN] = useState(0);
+  // Cuántos de los dictados ya se guardaron o se saltearon.
+  const [usados, setUsados] = useState(0);
   const hay = guardados.length > 0;
+  const dictado = dictados[usados] ?? null;
+  const quedan = dictados.length - usados;
+  // Mientras quede alguno dictado, el formulario se abre solo con el siguiente.
+  const formAbierto = abierto || dictado !== null;
 
   return (
     <div className="flex flex-col gap-3 rounded-[18px] bg-card p-3.5 shadow-card">
@@ -66,14 +77,29 @@ export function TarjetaRemedioCharla({
           ))}
         </ul>
       )}
-      {abierto ? (
+      {formAbierto ? (
         <FormRemedio
-          key={n}
+          key={dictado ? `d-${usados}` : n}
           {...props}
-          etiquetaCancelar={hay ? "Cancelar" : "Ahora no"}
-          onCancelar={() => (hay ? setAbierto(false) : onCancelar())}
+          inicial={dictado}
+          aviso={dictado && dictados.length > 1 ? `${usados + 1} de ${dictados.length}` : null}
+          etiquetaCancelar={dictado ? "Saltear" : hay ? "Cancelar" : "Ahora no"}
+          onCancelar={() => {
+            if (dictado) {
+              setUsados((u) => u + 1);
+              // Era el último dictado y no se guardó ninguno: como "Ahora no".
+              if (quedan === 1 && !hay) {
+                setAbierto(false);
+                onCancelar();
+              } else if (quedan === 1) setAbierto(false);
+              return;
+            }
+            if (hay) setAbierto(false);
+            else onCancelar();
+          }}
           onGuardado={(r) => {
             setGuardados((prev) => [...prev, r]);
+            if (dictado) setUsados((u) => u + 1);
             setAbierto(false);
             onGuardado(r);
           }}
@@ -109,16 +135,22 @@ function FormRemedio({
   personaId,
   etiquetaGuardar,
   etiquetaCancelar,
+  inicial = null,
+  aviso = null,
   onGuardado,
   onCancelar,
 }: PropsCharla & {
   etiquetaCancelar: string;
+  /** Nombre y dosis dictados, para arrancar con eso puesto. */
+  inicial?: RemedioDictado | null;
+  /** "2 de 3" cuando se dictaron varios. */
+  aviso?: string | null;
   onGuardado: (r: RemedioGuardado) => void;
   onCancelar: () => void;
 }) {
-  const [nombre, setNombre] = useState("");
-  const [droga, setDroga] = useState("");
-  const [dosisTexto, setDosisTexto] = useState("");
+  const [nombre, setNombre] = useState(inicial?.nombre ?? "");
+  const [droga, setDroga] = useState(() => (inicial ? drogaDeMarca(inicial.nombre) ?? "" : ""));
+  const [dosisTexto, setDosisTexto] = useState(inicial?.dosis ?? "");
   const [forma, setForma] = useState<FormaMedicamento>("pastilla");
   const [horas, setHoras] = useState<string[]>([MOMENTOS_SELECTOR[0].hora]);
   const [activa, setActiva] = useState(0);
@@ -190,7 +222,7 @@ function FormRemedio({
   return (
     <div ref={raiz} className="flex flex-col gap-3">
       <div>
-        <Etiqueta>Remedio</Etiqueta>
+        <Etiqueta>{aviso ? `Remedio · ${aviso}` : "Remedio"}</Etiqueta>
         <CampoMedicamento
           value={nombre}
           onChange={setNombre}

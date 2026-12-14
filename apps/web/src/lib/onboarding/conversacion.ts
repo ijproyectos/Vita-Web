@@ -152,3 +152,42 @@ export function leerCantidadRemedios(texto: string): LecturaCantidad {
   const nombres = separarNombresRemedios(texto);
   return nombres.length > 0 ? { tipo: "lista", nombres } : { tipo: "ilegible" };
 }
+
+// --- Remedios dictados -------------------------------------------------------
+
+export type RemedioDictado = { nombre: string; dosis: string };
+
+const DOSIS_DICTADA = /\b(?:de\s+)?(\d+(?:[.,]\d+)?)\s*(mg|mcg|µg|g|ml|ui|miligramos?|microgramos?|gramos?|mililitros?)\b/i;
+const UNIDAD_CORTA: Record<string, string> = { miligramo: "mg", miligramos: "mg", microgramo: "mcg", microgramos: "mcg", "µg": "mcg", gramo: "g", gramos: "g", mililitro: "ml", mililitros: "ml" };
+// Lo que se dice antes o después del nombre y no es el remedio.
+const RELLENO_INICIO = /^\s*(?:(?:yo\s+)?(?:tomo|toma|tomás|tomamos|toman|también|tambien|además|ademas|y|un|una|el|la|los|las)\s+)+/i;
+const RELLENO_FIN = /\s+(?:a\s+la\s+(?:mañana|manana|tarde|noche)|al\s+mediod[ií]a|a\s+la\s+hora\s+de\s+\w+|antes\s+de\s+\w+|despu[eé]s\s+de\s+\w+|con\s+(?:el|la)\s+\w+|todos\s+los\s+d[ií]as|cada\s+\w+(?:\s+\w+)?|por\s+(?:la|el)\s+\w+|una\s+vez.*|dos\s+veces.*|\d+\s+veces.*)$/i;
+
+/**
+ * Lo que la persona dicta o escribe cuando le preguntan por sus remedios:
+ * "Tomo Losartán de 50 mg a la mañana y Metformina 850" -> [{Losartán, 50 mg},
+ * {Metformina, ""}]. Solo separa nombres y una dosis con unidad; la hora, los
+ * días y lo demás se completan en la tarjeta. Sin IA (instantáneo).
+ */
+export function leerRemediosDictados(texto: string): RemedioDictado[] {
+  const limpio = texto.replace(/[.!¡¿?]/g, " ").replace(/\s+/g, " ");
+  const vistos = new Set<string>();
+  const salida: RemedioDictado[] = [];
+  for (const trozo of separarNombresRemedios(limpio)) {
+    let resto = trozo;
+    let dosis = "";
+    const d = resto.match(DOSIS_DICTADA);
+    if (d) {
+      const unidad = d[2].toLowerCase();
+      dosis = `${d[1].replace(".", ",")} ${UNIDAD_CORTA[unidad] ?? unidad}`;
+      resto = resto.replace(d[0], " ");
+    }
+    for (let i = 0; i < 3; i++) resto = resto.replace(RELLENO_FIN, "");
+    resto = resto.replace(RELLENO_INICIO, "").replace(/\s+de\s*$/i, "").replace(/\s+\d+\s*$/, (m) => (dosis ? "" : m)).trim();
+    const nombre = capitalizar(resto);
+    if (!nombre || /^\d+$/.test(nombre) || vistos.has(nombre.toLowerCase())) continue;
+    vistos.add(nombre.toLowerCase());
+    salida.push({ nombre, dosis });
+  }
+  return salida;
+}

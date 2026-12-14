@@ -13,7 +13,7 @@ import { SelectorFechaRueda } from "@/components/vita/selector-fecha-rueda";
 import { AgregarSaludCharla } from "@/components/vita/agregar-salud";
 import { TarjetaRemedioCharla, type RemedioGuardado } from "./remedio-charla";
 import { anioInicialRueda, nombreEscrito, textoFechaElegida } from "@/lib/onboarding/rueda-fecha";
-import { estadoVacio, mezclarEstado, proximoPaso, type EstadoPersona, type PasoConversacion } from "@/lib/onboarding/conversacion";
+import { estadoVacio, leerRemediosDictados, mezclarEstado, proximoPaso, type EstadoPersona, type PasoConversacion, type RemedioDictado } from "@/lib/onboarding/conversacion";
 import {
   anioDeNacimiento,
   combinarPartes,
@@ -201,6 +201,8 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   const idRef = useRef(1);
   // Remedios guardados en esta ronda (para el cierre) y número de formulario.
   const remediosRonda = useRef(0);
+  // Remedios dictados o escritos en la barra: la tarjeta los abre de a uno.
+  const [dictados, setDictados] = useState<RemedioDictado[]>([]);
   const formMed = useRef(0);
   // El aviso de "contar pastillas por foto" se dice una sola vez por recorrido.
   const avisoPastillasDicho = useRef(false);
@@ -439,14 +441,35 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   // charla (cada remedio se guarda al tocar Guardar) -> "¿Tomás otro?".
 
 
-  function empezarRemedios(texto?: string) {
+  function empezarRemedios(texto?: string, nombres: RemedioDictado[] = []) {
     if (esPersona && !personaId) {
       toast.error("No encontramos el perfil de la persona. Recargá la página.");
       return;
     }
+    setDictados(nombres);
     formMed.current += 1;
     decir(texto ?? q((n) => `Cargá el remedio de ${n} acá abajo.`, "Cargalo acá abajo."));
     setVista({ tipo: "med-form", n: formMed.current });
+  }
+
+  // "Tomo Losartán de 50 y Metformina", escrito o dictado en la barra: la
+  // tarjeta se abre con cada nombre ya puesto (sin IA). Si ya estaba abierta,
+  // se suman a los que faltan.
+  function dictarRemedios(texto: string, audioSeg?: number) {
+    agregarBurbujaUsuario(texto, audioSeg);
+    const nombres = leerRemediosDictados(texto);
+    if (nombres.length === 0) {
+      decir("No te entendí el nombre. Escribilo o elegilo en la tarjeta.");
+      if (vista.tipo !== "med-form") empezarRemedios("Cargalo acá abajo.");
+      return;
+    }
+    const lista = nombres.map((r) => r.nombre).join(", ");
+    if (vista.tipo === "med-form") {
+      setDictados((prev) => [...prev, ...nombres]);
+      decir(`Sumo ${lista}. Completá la hora acá abajo.`);
+      return;
+    }
+    empezarRemedios(`Anoté ${lista}. Completá la hora de ${nombres.length > 1 ? "cada uno" : "ese"} acá abajo.`, nombres);
   }
 
   // Cada remedio se guarda dentro de la tarjeta; la charla solo lleva la cuenta.
@@ -469,6 +492,7 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   function terminarRemedios() {
     const hubo = remediosRonda.current > 0;
     remediosRonda.current = 0;
+    setDictados([]);
     actualizarEstado(clave, { remediosRespondido: true });
     if (hubo && !avisoPastillasDicho.current) {
       avisoPastillasDicho.current = true;
@@ -654,6 +678,7 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   function enviarDesdeCampo(texto: string, audioSeg?: number) {
     if (vista.tipo === "nombre") responderNombre(vista.relacion, texto, audioSeg);
     else if (vista.tipo === "nacimiento") void responderNacimiento(vista, texto, audioSeg);
+    else if (vista.tipo === "med-form" || (vista.tipo === "chips" && vista.paso === "med")) dictarRemedios(texto, audioSeg);
   }
 
   return (
@@ -764,6 +789,7 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
               onGuardado={remedioGuardado}
               onListo={remediosListos}
               onCancelar={cancelarRemedio}
+              dictados={dictados}
             />
           </div>
         )}
@@ -848,6 +874,10 @@ function placeholderDelPaso(vista: Vista): string | null {
       return "Nombre";
     case "nacimiento":
       return "O escribila: 12/3/1950";
+    case "chips":
+      return vista.paso === "med" ? "O decime cuáles: Losartán, Metformina" : null;
+    case "med-form":
+      return "Decime otro remedio";
     default:
       return null;
   }

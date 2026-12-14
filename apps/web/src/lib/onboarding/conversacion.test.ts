@@ -6,6 +6,7 @@ import {
   mezclarEstado,
   proximoPaso,
   separarNombresRemedios,
+  leerRemediosDictados,
 } from "./conversacion";
 
 const HOY = "2026-11-06";
@@ -74,5 +75,27 @@ describe("remedios", () => {
     expect(leerCantidadRemedios("Losartán y Metformina")).toEqual({ tipo: "lista", nombres: ["Losartán", "Metformina"] });
     expect(leerCantidadRemedios("0")).toEqual({ tipo: "ilegible" });
     expect(leerCantidadRemedios("")).toEqual({ tipo: "ilegible" });
+  });
+});
+
+describe("leerRemediosDictados", () => {
+  it("separa nombres y dosis de lo que se dicta", () => {
+    expect(leerRemediosDictados("Tomo Losartán de 50 mg a la mañana y metformina")).toEqual([
+      { nombre: "Losartán", dosis: "50 mg" },
+      { nombre: "Metformina", dosis: "" },
+    ]);
+  });
+  it("lista con comas, unidades dichas en palabras y sin repetidos", () => {
+    expect(leerRemediosDictados("enalapril 10 miligramos, levotiroxina 75 mcg, Enalapril.")).toEqual([
+      { nombre: "Enalapril", dosis: "10 mg" },
+      { nombre: "Levotiroxina", dosis: "75 mcg" },
+    ]);
+  });
+  it("también toma la vitamina D cada dos meses", () => {
+    expect(leerRemediosDictados("también la vitamina D cada dos meses")).toEqual([{ nombre: "Vitamina D", dosis: "" }]);
+  });
+  it("texto vacío o solo números no da remedios", () => {
+    expect(leerRemediosDictados("  ")).toEqual([]);
+    expect(leerRemediosDictados("3")).toEqual([]);
   });
 });
