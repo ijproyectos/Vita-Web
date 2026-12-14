@@ -513,3 +513,109 @@
     animation: none;
   }
 }
+
+/* Splash (components/vita/splash-vita.tsx): vita saluda mientras carga.
+   La entrada espera 150 ms para no parpadear si la pantalla llega enseguida.
+   Con reduced-motion no se mueve nada (solo aparece). */
+.splash-entrada {
+  animation: splash-aparecer 260ms ease-out 150ms both;
+}
+.splash-cuerpo {
+  transform-box: view-box;
+  transform-origin: 100px 190px;
+  animation: splash-flotar 2.4s ease-in-out infinite;
+}
+.splash-sombra {
+  transform-box: view-box;
+  transform-origin: 100px 200px;
+  animation: splash-sombra 2.4s ease-in-out infinite;
+}
+.splash-brazo-saludo {
+  transform-box: view-box;
+  transform-origin: 162px 112px;
+  animation: splash-saludo 1.6s ease-in-out infinite;
+}
+.splash-brote {
+  transform-box: view-box;
+  transform-origin: 100px 62px;
+  animation: splash-brote 1.6s ease-in-out infinite;
+}
+.splash-ojos {
+  transform-box: view-box;
+  transform-origin: 100px 112px;
+  animation: splash-parpadeo 3.2s ease-in-out infinite;
+}
+@keyframes splash-aparecer {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes splash-flotar {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-6px) scale(0.98, 1.02);
+  }
+}
+@keyframes splash-sombra {
+  0%,
+  100% {
+    transform: scaleX(1);
+    opacity: 0.08;
+  }
+  50% {
+    transform: scaleX(0.86);
+    opacity: 0.05;
+  }
+}
+/* El brazo arranca levantado (rect apuntando hacia arriba desde el hombro)
+   y se mece de lado a lado: "chau" / "hola". */
+@keyframes splash-saludo {
+  0%,
+  100% {
+    transform: rotate(18deg);
+  }
+  25% {
+    transform: rotate(-14deg);
+  }
+  50% {
+    transform: rotate(18deg);
+  }
+  75% {
+    transform: rotate(-14deg);
+  }
+}
+@keyframes splash-brote {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(6deg);
+  }
+}
+@keyframes splash-parpadeo {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-entrada,
+  .splash-cuerpo,
+  .splash-sombra,
+  .splash-brazo-saludo,
+  .splash-brote,
+  .splash-ojos {
+    animation: none;
+  }
+}
