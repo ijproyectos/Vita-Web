@@ -181,7 +181,7 @@ export function CampoEntrada({
   onEnviar,
   disabled,
   activo = true,
-  placeholder = "Escribí o dictá…",
+  placeholder = "Escribí o mantené el micrófono",
 }: {
   onEnviar: (texto: string, audioSeg?: number) => void;
   disabled?: boolean;

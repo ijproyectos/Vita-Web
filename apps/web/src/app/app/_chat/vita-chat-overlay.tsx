@@ -73,7 +73,7 @@ function etiquetaEstadoVoz(estado: EstadoVoz, hablando: boolean): string {
     case "procesando":
       return "transcribiendo tu mensaje…";
     default:
-      return "modo voz activo — hablá cuando quieras";
+      return "en línea · siempre disponible";
   }
 }
 
@@ -120,7 +120,11 @@ export function VitaChatOverlay({
   const finRef = useRef<HTMLDivElement>(null);
   const ultimoNonceInicial = useRef<number | null>(null);
   const modoVozRef = useRef(false); // valor fresco de modoVoz para leer dentro del callback async de la voz
-  const reanudarEscuchaRef = useRef<() => void>(() => {});
+  // Mantener presionado para hablar: el dedo sigue sobre el micrófono.
+  const apretadoRef = useRef(false);
+  const inicioVozRef = useRef(0);
+  const [ayudaMic, setAyudaMic] = useState(false);
+  const ayudaMicTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fraseHabladaIndiceRef = useRef(0); // cuánto del texto en streaming ya se mandó a hablar
   const colaHablaRef = useRef<ItemHabla[]>([]);
   const colaEnCursoRef = useRef<Promise<void> | null>(null);
@@ -157,29 +161,33 @@ export function VitaChatOverlay({
     cancelarVoz();
   }
 
-  // Un turno de voz completo: transcribir ya lo hizo el hook. enviar() va
-  // encolando cada oración a medida que el streaming de texto la completa
-  // (no espera a la respuesta entera), acá solo queda esperar a que la cola
-  // de habla termine de reproducirse antes de retomar la escucha.
+  // Un turno de voz (mantener presionado y soltar, como WhatsApp): el hook ya
+  // transcribió. Se cierra el micrófono, enviar() va hablando la respuesta por
+  // oración y, cuando termina de hablar, el turno de voz se apaga (un mensaje
+  // escrito después no se lee en voz alta).
   async function onTranscripcionVoz(texto: string) {
+    detenerVoz();
     await enviar(texto);
     if (colaEnCursoRef.current) await colaEnCursoRef.current;
-    if (modoVozRef.current) reanudarEscuchaRef.current();
+    if (!apretadoRef.current) {
+      modoVozRef.current = false;
+      setModoVoz(false);
+    }
   }
 
   const {
     estado: estadoVoz,
     iniciar: iniciarVoz,
     detener: detenerVoz,
-    reanudarEscucha,
+    terminar: terminarVoz,
   } = useGrabacionVoz({
+    manual: true,
     onTranscripcion: onTranscripcionVoz,
-    onError: (mensaje) => toast.error(mensaje),
+    onError: (mensaje) => {
+      toast.error(mensaje);
+      detenerVoz();
+    },
   });
-
-  useEffect(() => {
-    reanudarEscuchaRef.current = reanudarEscucha;
-  }, [reanudarEscucha]);
 
   // El overlay nunca se desmonta (solo se oculta vía transform), así que
   // cerrar el chat no corta el micrófono por sí solo — `cerrar()` del
@@ -227,31 +235,53 @@ export function VitaChatOverlay({
     alternarSilencio();
   }
 
-  async function alternarModoVoz() {
-    if (silenciada) return;
-    if (modoVoz) {
-      detenerVoz();
-      cortarHabla();
-      setModoVoz(false);
-      setHablando(false);
-      return;
-    }
+  function mostrarAyudaMic() {
+    setAyudaMic(true);
+    if (ayudaMicTimer.current) clearTimeout(ayudaMicTimer.current);
+    ayudaMicTimer.current = setTimeout(() => setAyudaMic(false), 2200);
+  }
 
-    // Tiene que ser lo primero, todavía dentro del gesto sincrónico del
-    // click — después de este punto todo es async (getUserMedia, etc.) y
-    // en Safari/iOS ya sería tarde para desbloquear el motor de voz.
+  // Como WhatsApp: mantener presionado el micrófono graba; al soltar se manda
+  // y vita contesta en voz alta. Un toque corto muestra cómo se usa.
+  async function apretarMic() {
+    if (silenciada || estadoVoz !== "inactivo") return;
+    // Tiene que ser lo primero, todavía dentro del gesto sincrónico — después
+    // todo es async (getUserMedia) y en Safari/iOS ya sería tarde.
     desbloquearVoz();
-
+    cortarHabla();
+    setHablando(false);
+    apretadoRef.current = true;
+    setAyudaMic(false);
+    inicioVozRef.current = new Date().getTime();
     const resultado = await iniciarVoz();
     if (!resultado.ok) {
+      apretadoRef.current = false;
       toast.error(
         resultado.motivo === "permiso-denegado"
-          ? "Necesitamos acceso al micrófono para el modo voz."
+          ? "Necesitamos acceso al micrófono para hablar con vita."
           : "Tu navegador no soporta grabación de voz."
       );
       return;
     }
+    // Lo soltó mientras se abría el micrófono (o mientras pedía permiso).
+    if (!apretadoRef.current) {
+      detenerVoz();
+      mostrarAyudaMic();
+    }
+  }
+
+  function soltarMic() {
+    if (!apretadoRef.current) return;
+    apretadoRef.current = false;
+    if (new Date().getTime() - inicioVozRef.current < 500) {
+      detenerVoz();
+      mostrarAyudaMic();
+      return;
+    }
+    // Este turno fue por voz: la respuesta se lee en voz alta.
+    modoVozRef.current = true;
     setModoVoz(true);
+    terminarVoz();
   }
 
   // Carga el hilo (últimos 7 días) y el uso recién la primera vez que se abre, no en cada carga de página (el
@@ -652,7 +682,7 @@ export function VitaChatOverlay({
               <span className="size-1.5 rounded-full bg-online" />
               {silenciada
                 ? "silenciada · solo texto"
-                : modoVoz
+                : modoVoz || estadoVoz !== "inactivo"
                   ? etiquetaEstadoVoz(estadoVoz, hablando)
                   : "en línea · siempre disponible"}
             </div>
@@ -779,45 +809,72 @@ export function VitaChatOverlay({
           }}
           className="px-3.5 pb-[max(14px,env(safe-area-inset-bottom))] pt-2.5"
         >
-          <div className="flex items-center gap-2 rounded-full bg-card py-1.5 pl-4 pr-1.5 shadow-float">
-            <input
-              value={entrada}
-              onChange={(e) => alCambiarEntrada(e.target.value)}
-              placeholder="Escribí algo…"
-              disabled={enviando || agotado}
-              className="min-w-0 flex-1 bg-transparent py-2 text-[15px] outline-none disabled:opacity-60"
-            />
-            <button
-              type="button"
-              onClick={alternarModoVoz}
-              disabled={silenciada || (agotado && !modoVoz)}
-              aria-pressed={modoVoz}
-              aria-label={
-                silenciada
-                  ? "vita está silenciada"
-                  : modoVoz
-                    ? "Desactivar modo voz"
-                    : "Activar modo voz (manos libres)"
-              }
-              title={silenciada ? "vita está silenciada" : undefined}
-              className={
-                "flex size-9 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50 " +
-                (modoVoz
-                  ? "bg-primary text-primary-foreground " +
-                    (estadoVoz === "grabando" || hablando ? "animate-pulse" : "")
-                  : "bg-secondary text-slate-brand")
-              }
-            >
-              <VitaIcon name="mic" size={18} />
-            </button>
-            <button
-              type="submit"
-              disabled={!entrada.trim() || enviando || agotado}
-              aria-label="Enviar"
-              className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors disabled:bg-secondary disabled:text-faint"
-            >
-              <VitaIcon name="send" size={18} />
-            </button>
+          <div className="relative">
+          {ayudaMic && (
+            <div role="status" className="absolute -top-11 right-2 rounded-full bg-ink px-3.5 py-2 text-[12.5px] font-bold text-background shadow-card">
+              Mantené presionado para hablar
+            </div>
+          )}
+          <div
+            className={
+              "flex items-center gap-2 rounded-full py-1.5 pl-4 pr-1.5 shadow-float " +
+              (estadoVoz !== "inactivo" ? "bg-chip-teal-bg" : "bg-card")
+            }
+          >
+            {estadoVoz !== "inactivo" ? (
+              <div role="status" aria-live="polite" className="flex min-w-0 flex-1 items-center gap-2.5 py-2">
+                {estadoVoz === "procesando" ? (
+                  <span aria-hidden className="size-4 shrink-0 animate-spin rounded-full border-2 border-primary/25 border-t-primary motion-reduce:animate-none" />
+                ) : (
+                  <span aria-hidden className="size-2.5 shrink-0 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
+                )}
+                <span className="truncate text-[14.5px] font-extrabold text-teal-deep">
+                  {estadoVoz === "procesando" ? "Escribiendo lo que dijiste…" : "Te escucho… soltá para enviar"}
+                </span>
+              </div>
+            ) : (
+              <input
+                value={entrada}
+                onChange={(e) => alCambiarEntrada(e.target.value)}
+                placeholder="Escribí o mantené el micrófono"
+                disabled={enviando || agotado}
+                className="min-w-0 flex-1 bg-transparent py-2 text-[15px] outline-none disabled:opacity-60"
+              />
+            )}
+            {estadoVoz !== "procesando" && (
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  void apretarMic();
+                }}
+                onPointerUp={soltarMic}
+                onPointerCancel={soltarMic}
+                onPointerLeave={soltarMic}
+                onContextMenu={(e) => e.preventDefault()}
+                style={{ touchAction: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
+                disabled={silenciada || agotado}
+                aria-label={silenciada ? "vita está silenciada" : "Mantené presionado para hablar"}
+                title={silenciada ? "vita está silenciada" : "Mantené presionado para hablar"}
+                className={
+                  "flex size-11 shrink-0 select-none items-center justify-center rounded-full transition-transform disabled:opacity-50 " +
+                  (estadoVoz === "grabando" || estadoVoz === "escuchando" ? "scale-110 bg-primary text-primary-foreground" : "bg-chip-teal-bg text-primary")
+                }
+              >
+                <VitaIcon name="mic" size={18} />
+              </button>
+            )}
+            {estadoVoz === "inactivo" && (
+              <button
+                type="submit"
+                disabled={!entrada.trim() || enviando || agotado}
+                aria-label="Enviar"
+                className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors disabled:bg-secondary disabled:text-faint"
+              >
+                <VitaIcon name="send" size={18} />
+              </button>
+            )}
+          </div>
           </div>
         </form>
       </div>
