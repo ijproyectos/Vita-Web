@@ -195,7 +195,7 @@ export function CampoEntrada({
 
   const { estado, iniciar, detener, terminar } = useGrabacionVoz({
     // Al dictar remedios la gente hace pausas ("Losartán… y… Metformina"): se
-    // espera más antes de cortar solo. Igual se puede tocar "Listo".
+    // espera más antes de cortar solo (corta solo, sin botón).
     silencioMs: 2000,
     onTranscripcion: (transcripto) => {
       // new Date() en vez de Date.now() — mismo criterio que el resto del
@@ -240,7 +240,16 @@ export function CampoEntrada({
   // Mientras dicta, la barra entera cambia: se ve claro que vita escucha,
   // cuándo está pasando la voz a texto y cómo terminar o cancelar.
   if (grabando) {
-    return <BarraDictado estado={estado} onListo={terminar} onCancelar={detener} />;
+    return (
+      <BarraDictado
+        estado={estado}
+        onTerminar={terminar}
+        onSinVoz={() => {
+          detener();
+          toast("No te escuché. Tocá el micrófono para probar de nuevo, o escribilo.");
+        }}
+      />
+    );
   }
 
   return (
@@ -286,23 +295,41 @@ export function CampoEntrada({
 }
 
 /**
- * La barra mientras se dicta. "escuchando" = el micrófono está abierto pero
- * todavía no habló; "grabando" = está hablando (ondas); "procesando" = pasa
- * la voz a texto. "Listo" manda lo dicho (no lo descarta); la X cancela.
+ * La barra mientras se dicta, sin botones: todo es automático. "escuchando" =
+ * el micrófono está abierto y espera; "grabando" = está hablando (ondas); al
+ * hacer una pausa se corta solo y pasa a "procesando" (voz a texto). Si no
+ * habla en un rato, se apaga solo. Tocar la barra manda lo dicho antes.
  */
-function BarraDictado({ estado, onListo, onCancelar }: { estado: EstadoVoz; onListo: () => void; onCancelar: () => void }) {
+const ESPERA_SIN_HABLAR_S = 10;
+
+function BarraDictado({ estado, onTerminar, onSinVoz }: { estado: EstadoVoz; onTerminar: () => void; onSinVoz: () => void }) {
   const [segundos, setSegundos] = useState(0);
+  const hablo = useRef(false);
   useEffect(() => {
     const id = setInterval(() => setSegundos((s) => s + 1), 1000);
     return () => clearInterval(id);
   }, []);
+  useEffect(() => {
+    if (estado === "grabando") hablo.current = true;
+  }, [estado]);
+  useEffect(() => {
+    if (segundos >= ESPERA_SIN_HABLAR_S && !hablo.current && estado === "escuchando") onSinVoz();
+  }, [segundos, estado, onSinVoz]);
+
   const procesando = estado === "procesando";
   const hablando = estado === "grabando";
-  const texto = procesando ? "Escribiendo lo que dijiste…" : hablando ? "Te escucho…" : "Hablá, te escucho";
-  const tiempo = `${Math.floor(segundos / 60)}:${String(segundos % 60).padStart(2, "0")}`;
+  const titulo = procesando ? "Escribiendo lo que dijiste…" : hablando ? "Te escucho…" : "Hablá, te escucho";
+  const ayuda = procesando ? null : hablando ? "Cuando termines, hacé una pausa" : "Decilo cuando quieras";
 
   return (
-    <div role="status" aria-live="polite" className="flex min-h-[56px] items-center gap-2 rounded-full bg-chip-teal-bg py-[5px] pl-4 pr-[5px] shadow-[0_0_0_2px_var(--primary)]">
+    <button
+      type="button"
+      onClick={onTerminar}
+      disabled={procesando}
+      aria-live="polite"
+      aria-label={titulo}
+      className="flex min-h-[56px] w-full items-center gap-3 rounded-full bg-chip-teal-bg py-[5px] pl-4 pr-5 text-left shadow-[0_0_0_2px_var(--primary)]"
+    >
       {procesando ? (
         <span aria-hidden className="size-5 shrink-0 animate-spin rounded-full border-[2.5px] border-primary/25 border-t-primary motion-reduce:animate-none" />
       ) : (
@@ -311,41 +338,22 @@ function BarraDictado({ estado, onListo, onCancelar }: { estado: EstadoVoz; onLi
           <span className="size-3 rounded-full bg-primary" />
         </span>
       )}
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-[14.5px] font-extrabold text-teal-deep">{texto}</div>
-        {!procesando && <div className="text-[11.5px] font-semibold text-teal-deep/75">{tiempo}</div>}
-      </div>
-      {!procesando && (
-        <>
-          {hablando && (
-            <span aria-hidden className="flex h-5 items-center gap-[3px]">
-              {[0, 1, 2, 3].map((i) => (
-                <span
-                  key={i}
-                  className="w-[3px] animate-pulse rounded-full bg-primary motion-reduce:animate-none"
-                  style={{ height: `${[10, 18, 13, 16][i]}px`, animationDelay: `${i * 150}ms`, animationDuration: "700ms" }}
-                />
-              ))}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={onCancelar}
-            aria-label="Cancelar dictado"
-            className="flex size-10 shrink-0 items-center justify-center rounded-full text-teal-deep"
-          >
-            <VitaIcon name="close" size={16} />
-          </button>
-          <button
-            type="button"
-            onClick={onListo}
-            className="h-11 shrink-0 rounded-full bg-primary px-5 text-[14px] font-extrabold text-primary-foreground"
-          >
-            Listo
-          </button>
-        </>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14.5px] font-extrabold text-teal-deep">{titulo}</span>
+        {ayuda && <span className="block truncate text-[12px] font-semibold text-teal-deep/75">{ayuda}</span>}
+      </span>
+      {hablando && (
+        <span aria-hidden className="flex h-5 items-center gap-[3px]">
+          {[0, 1, 2, 3].map((i) => (
+            <span
+              key={i}
+              className="w-[3px] animate-pulse rounded-full bg-primary motion-reduce:animate-none"
+              style={{ height: `${[10, 18, 13, 16][i]}px`, animationDelay: `${i * 150}ms`, animationDuration: "700ms" }}
+            />
+          ))}
+        </span>
       )}
-    </div>
+    </button>
   );
 }
 
