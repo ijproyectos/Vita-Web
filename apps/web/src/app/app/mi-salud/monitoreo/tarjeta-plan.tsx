@@ -3,8 +3,19 @@ import { fechaHoyAR, resumenCuando } from "@/lib/medicamentos/cuando";
 import type { Monitoreo } from "@/lib/mediciones/plan";
 import { QuitarMonitoreoButton } from "./quitar-monitoreo-button";
 
-/** Horarios de un monitoreo, con "Cambiar horarios" y "Dejar de avisar". */
-export function TarjetaPlan({ plan, puedeEditar, hrefCambiar }: { plan: Monitoreo; puedeEditar: boolean; hrefCambiar: string }) {
+/** Horarios de un monitoreo, con "Cambiar horarios" y "Desactivar". */
+export function TarjetaPlan({
+  plan,
+  nombre,
+  puedeEditar,
+  hrefCambiar,
+}: {
+  plan: Monitoreo;
+  /** En minúscula, para la confirmación: "presión arterial". */
+  nombre: string;
+  puedeEditar: boolean;
+  hrefCambiar: string;
+}) {
   return (
     <div className="rounded-[20px] bg-card p-[18px] shadow-card">
       <div className="eyebrow text-subtle">Te aviso</div>
@@ -19,7 +30,7 @@ export function TarjetaPlan({ plan, puedeEditar, hrefCambiar }: { plan: Monitore
           <Link href={hrefCambiar} className="text-[13px] font-bold text-teal-deep">
             Cambiar horarios
           </Link>
-          <QuitarMonitoreoButton monitoreoId={plan.id} />
+          <QuitarMonitoreoButton monitoreoId={plan.id} nombre={nombre} />
         </div>
       )}
     </div>
