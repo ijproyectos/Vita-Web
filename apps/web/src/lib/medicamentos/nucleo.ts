@@ -10,7 +10,6 @@ import type {
   DatosActualizarHorario,
   DatosNuevoMedicamento,
   DatosNuevoMedicamentoMultiMomento,
-  DiaSemana,
   Medicamento,
   MedicamentoConToma,
   ResumenAdherencia,
@@ -29,7 +28,6 @@ import {
   type HorarioMedicamento,
 } from "./duplicados";
 import { ajustarStockDeToma, buscarInventarioId } from "@/lib/inventario/nucleo";
-import { vigenteEnFecha } from "./cuando";
 import type { FormaMedicamento } from "./forma";
 import { normalizarCantidad, normalizarDias, normalizarFechaFin, normalizarForma } from "./formulario";
 import { claveMedicamento, separarDosis } from "@/lib/inventario/tipos";
@@ -56,19 +54,15 @@ export {
   filtrarDosisDeAyerVencidas,
   horaEnAR,
 } from "./fechas";
+import { esEspaciado, intervaloDe, normalizarIntervalo, tocaEnFecha } from "./frecuencia";
 import {
   FIN_VENTANA_MEDIANOCHE,
-  diaSemanaDe,
   diasDeAdherencia,
   fechaAyerEnAR,
   fechaDeTomaEnAR,
   filtrarDosisDeAyerVencidas,
   horaEnAR,
 } from "./fechas";
-
-function diaDeHoy(): DiaSemana {
-  return diaSemanaDe(new Date());
-}
 
 /**
  * Fecha "YYYY-MM-DD" de pared en Argentina: "el día de la dosis" para el
@@ -84,7 +78,8 @@ function fechaDeHoy(): string {
 
 /**
  * Dosis de ayer sin tomar y aún vencidas de UNA persona (ver
- * `filtrarDosisDeAyerVencidas`). Fuera de la ventana no consulta nada.
+ * `filtrarDosisDeAyerVencidas`). Fuera de la ventana solo cuentan los
+ * remedios espaciados (más de 10 días); si no hay ninguno de ayer, no consulta las tomas.
  * Nunca lanza: ante un error de lectura devuelve [] (se degrada al
  * comportamiento previo, sin dosis de ayer).
  */
@@ -94,10 +89,11 @@ export async function listarVencidasDeAyer(
   ahora: Date = new Date(),
   minutosGracia = 0
 ): Promise<Medicamento[]> {
-  if (horaEnAR(ahora) >= FIN_VENTANA_MEDIANOCHE) return [];
+  const enVentana = horaEnAR(ahora) < FIN_VENTANA_MEDIANOCHE;
   try {
     const todos = await listarTodos(supabase, usuarioId);
     if (todos.length === 0) return [];
+    if (!enVentana && !todos.some((m) => esEspaciado(m) && tocaEnFecha(m, fechaAyerEnAR(ahora)))) return [];
     const { data, error } = await supabase
       .from("medicamentos_tomas")
       .select("medicamento_id")
@@ -117,10 +113,7 @@ export async function listarVencidasDeAyer(
 }
 
 export function aplicaHoy(medicamento: Medicamento): boolean {
-  return (
-    vigenteEnFecha(medicamento, fechaDeHoy()) &&
-    (medicamento.dias_recurrentes.length === 0 || medicamento.dias_recurrentes.includes(diaDeHoy()))
-  );
+  return tocaEnFecha(medicamento, fechaDeHoy());
 }
 
 export async function listarTodos(
@@ -225,6 +218,16 @@ function faltaColumnaIndicacion(error: { code?: string; message?: string }): boo
   const message = error.message ?? "";
   return /indicacion/i.test(message) && (error.code === "42703" || error.code === "PGRST204" || /column/i.test(message));
 }
+
+// Falta `intervalo_cantidad` / `intervalo_unidad` (migración 066 sin aplicar).
+// Un "cada cierto tiempo" NO se guarda sin ellas: guardarlo como "todos los
+// días" haría avisar una toma que no corresponde.
+function faltaColumnaIntervalo(error: { code?: string; message?: string }): boolean {
+  return /intervalo_/i.test(error.message ?? "") && (error.code === "42703" || error.code === "PGRST204");
+}
+
+const MENSAJE_INTERVALO_INVALIDO = "Revisá «cada cierto tiempo»: cada cuánto (de 1 a 365) y desde qué fecha.";
+const MENSAJE_SIN_INTERVALO = "Todavía no se puede guardar un remedio «cada cierto tiempo». Probá más tarde.";
 
 function faltaColumnaPlan(error: { code?: string; message?: string }): boolean {
   return /forma|cantidad_por_toma|fecha_fin/i.test(error.message ?? "") && (error.code === "42703" || error.code === "PGRST204");
@@ -454,7 +457,10 @@ export async function agregarMultiMomento(
     : (datos.momentos ?? []).map((m) => ({ hora: HORA_POR_MOMENTO[m], momento: m, ...columnasComidaPlan(datos) }));
   if (plan.length === 0) throw new Error("Falta al menos un horario.");
   const forma = normalizarForma(datos.forma);
-  const dias = normalizarDias(datos.diasRecurrentes);
+  const intervalo = normalizarIntervalo(datos.intervalo);
+  if (datos.intervalo && !intervalo) throw new ErrorEntradaMedicamento(MENSAJE_INTERVALO_INVALIDO);
+  // Con intervalo los días de la semana no cuentan (frecuencia.ts).
+  const dias = intervalo ? [] : normalizarDias(datos.diasRecurrentes);
   const fechaFin = normalizarFechaFin(datos.fechaFin, fechaDeHoy());
   await verificarHorariosDisponibles(supabase, usuarioId, plan.map((t) => ({ nombre: datos.nombre, horaProgramada: t.hora, diasRecurrentes: dias })));
 
@@ -477,6 +483,10 @@ export async function agregarMultiMomento(
     dias_recurrentes: dias,
     ...(datos.forma !== undefined ? { forma } : {}),
     ...(fechaFin ? { fecha_fin: fechaFin } : {}),
+    // Solo si hay: un alta común no depende de que exista la 066.
+    ...(intervalo
+      ? { intervalo_cantidad: intervalo.cantidad, intervalo_unidad: intervalo.unidad, fecha_inicio: intervalo.desde }
+      : {}),
     ...columnaCantidad(toma.cantidad, forma, true),
     frecuencia: datos.frecuencia ?? null,
     con_comida: toma.conComida,
@@ -487,6 +497,7 @@ export async function agregarMultiMomento(
 
   let aInsertar: Record<string, unknown>[] = filas;
   let { data, error } = await supabase.from("medicamentos").insert(aInsertar).select();
+  if (error && intervalo && faltaColumnaIntervalo(error)) throw new ErrorEntradaMedicamento(MENSAJE_SIN_INTERVALO);
   if (error && droga && faltaColumnaDroga(error)) {
     aInsertar = filas.map((f) => sinColumnaDroga(f, datosCrudos.nombre.trim()));
     ({ data, error } = await supabase.from("medicamentos").insert(aInsertar).select());
@@ -557,10 +568,13 @@ export async function actualizarHorario(
   const existentes = await listarTodos(supabase, usuarioId);
   const actual = existentes.find((m) => m.id === medicamentoId);
   if (!actual) throw new Error("No encontramos ese medicamento.");
+  if (datos.intervalo && !("intervalo_cantidad" in actual)) throw new ErrorEntradaMedicamento(MENSAJE_SIN_INTERVALO);
+  // Con intervalo los días de la semana no cuentan.
+  const diasNuevos = datos.intervalo ? [] : datos.diasRecurrentes;
   const candidato = {
     nombre: actual.nombre,
     horaProgramada: datos.horaProgramada ?? actual.hora_programada,
-    diasRecurrentes: datos.diasRecurrentes === undefined ? actual.dias_recurrentes : datos.diasRecurrentes,
+    diasRecurrentes: diasNuevos === undefined ? actual.dias_recurrentes : diasNuevos,
   };
   comprobarHorarios([candidato], existentes, [medicamentoId]);
   const cambios: Record<string, unknown> = { updated_at: new Date().toISOString() };
@@ -570,7 +584,7 @@ export async function actualizarHorario(
     // Derived from the hour, ignoring any `momentoDia` that came along.
     cambios.momento_dia = momentoDelDia(hora);
   }
-  if (datos.diasRecurrentes !== undefined) cambios.dias_recurrentes = datos.diasRecurrentes;
+  if (diasNuevos !== undefined) cambios.dias_recurrentes = diasNuevos;
   // La indicación es una observación independiente de la hora: solo cambia si se pide.
   if (datos.indicacion !== undefined) Object.assign(cambios, columnasComida({ indicacion: datos.indicacion }));
 
@@ -584,6 +598,28 @@ export async function actualizarHorario(
   if (error) {
     traducirErrorDuplicado(error);
     throw new Error(`No se pudo actualizar el horario: ${error.message}`);
+  }
+
+  // "Cada cierto tiempo" es del remedio, no de una toma: va a todas sus filas (mismo nombre y dosis).
+  // null sobre un remedio que ya era por días de la semana: no hay nada que cambiar en el grupo.
+  const intervaloCambia = datos.intervalo !== undefined && "intervalo_cantidad" in actual && (datos.intervalo !== null || intervaloDe(actual) !== null);
+  if (intervaloCambia) {
+    const ids = existentes.filter((f) => f.id === actual.id || mismoGrupo([actual, f])).map((f) => f.id);
+    const grupo: Record<string, unknown> = {
+      intervalo_cantidad: datos.intervalo?.cantidad ?? null,
+      intervalo_unidad: datos.intervalo?.unidad ?? null,
+      updated_at: new Date().toISOString(),
+    };
+    if (datos.intervalo) {
+      grupo.fecha_inicio = datos.intervalo.desde;
+      grupo.dias_recurrentes = [];
+    } else {
+      // Vuelve a días de la semana: todas sus tomas, con los días pedidos (vacío = todos).
+      grupo.dias_recurrentes = diasNuevos ?? [];
+    }
+    const { error: errorGrupo } = await supabase.from("medicamentos").update(grupo).in("id", ids).eq("usuario_id", usuarioId);
+    if (errorGrupo) throw new Error(`No se pudo actualizar el horario: ${errorGrupo.message}`);
+    return { ...(data as Medicamento), ...(grupo as Partial<Medicamento>) };
   }
   return data as Medicamento;
 }
@@ -643,9 +679,15 @@ export async function actualizarGrupo(
   const idsTomas = tomas.flatMap((t) => t.id ? [t.id] : []);
   if (new Set(idsTomas).size !== idsTomas.length) throw new Error("Ese horario está repetido en la edición.");
   const filaPorId = new Map(filas.map((f) => [f.id, f]));
-  const dias = datos.diasRecurrentes === undefined ? undefined : normalizarDias(datos.diasRecurrentes);
+  let dias = datos.diasRecurrentes === undefined ? undefined : normalizarDias(datos.diasRecurrentes);
   const forma = datos.forma === undefined ? undefined : normalizarForma(datos.forma);
   const fechaFin = datos.fechaFin === undefined ? undefined : normalizarFechaFin(datos.fechaFin, fechaDeHoy(), filas[0].fecha_fin);
+  // "Cada cierto tiempo" (066). undefined = no tocar; null = volver a días de la semana.
+  const hayColumnasIntervalo = "intervalo_cantidad" in filas[0];
+  const intervalo = datos.intervalo === undefined ? undefined : normalizarIntervalo(datos.intervalo);
+  if (datos.intervalo && !intervalo) throw new ErrorEntradaMedicamento(MENSAJE_INTERVALO_INVALIDO);
+  if (intervalo && !hayColumnasIntervalo) throw new ErrorEntradaMedicamento(MENSAJE_SIN_INTERVALO);
+  if (intervalo) dias = [];
   // Con la migración 052 la fila trae estas columnas; sin ella solo se envían valores
   // que no son los de siempre, para que el guardado falle en vez de perderlos.
   const hayColumnas = "forma" in filas[0];
@@ -679,6 +721,11 @@ export async function actualizarGrupo(
   if (dias !== undefined) compartido.dias_recurrentes = dias;
   if (forma !== undefined && (hayColumnas || forma !== "pastilla")) compartido.forma = forma;
   if (fechaFin !== undefined && (hayColumnas || fechaFin)) compartido.fecha_fin = fechaFin;
+  if (intervalo !== undefined && hayColumnasIntervalo) {
+    compartido.intervalo_cantidad = intervalo?.cantidad ?? null;
+    compartido.intervalo_unidad = intervalo?.unidad ?? null;
+    if (intervalo) compartido.fecha_inicio = intervalo.desde;
+  }
   // Sin la migración 056 la fila no trae `droga`: no se manda (ver faltaColumnaDroga).
   if (droga !== undefined && hayColumnaDroga) compartido.droga = droga;
   const ahora = new Date().toISOString();
@@ -786,8 +833,23 @@ export async function eliminarGrupo(supabase: Cliente, usuarioId: string, ids: s
 }
 
 /**
+ * ¿La toma de ayer de este remedio se puede marcar todo el día? (espaciado,
+ * más de 10 días). Solo consulta si viene una fecha de dosis; ante un error, false.
+ */
+async function esEspaciadoPorId(supabase: Cliente, medicamentoId: string, ahora: Date, fechaDosis?: string): Promise<boolean> {
+  // Solo hace falta mirar el remedio si es la fecha de ayer y ya pasó la ventana de medianoche.
+  if (!fechaDosis || fechaDosis !== fechaAyerEnAR(ahora) || fechaDeTomaEnAR(ahora, fechaDosis) === fechaDosis) return false;
+  try {
+    const { data, error } = await supabase.from("medicamentos").select("*").eq("id", medicamentoId).maybeSingle();
+    return !error && !!data && esEspaciado(data as Medicamento) && tocaEnFecha(data as Medicamento, fechaDosis);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * `fechaDosis`: ver `fechaDeTomaEnAR` (opcional, solo hoy o ayer dentro de la
- * ventana de medianoche; si no, hoy AR).
+ * ventana de medianoche, o todo el día si el remedio es espaciado; si no, hoy AR).
  */
 export async function marcarTomado(
   supabase: Cliente,
@@ -797,7 +859,7 @@ export async function marcarTomado(
   fechaDosis?: string
 ): Promise<void> {
   const ahora = new Date();
-  const fecha = fechaDeTomaEnAR(ahora, fechaDosis);
+  const fecha = fechaDeTomaEnAR(ahora, fechaDosis, await esEspaciadoPorId(supabase, medicamentoId, ahora, fechaDosis));
   // Una tarjeta "Era ayer" tocada después de las 00:30 no puede caer en
   // silencio sobre la dosis de HOY: se rechaza y quien llama avisa.
   if (fechaDosis && fecha !== fechaDosis) {
@@ -875,7 +937,7 @@ export async function marcarNoTomada(
   fechaDosis?: string
 ): Promise<void> {
   const ahora = new Date();
-  const fecha = fechaDeTomaEnAR(ahora, fechaDosis);
+  const fecha = fechaDeTomaEnAR(ahora, fechaDosis, await esEspaciadoPorId(supabase, medicamentoId, ahora, fechaDosis));
   if (fechaDosis && fecha !== fechaDosis) {
     throw new Error("Esa toma era de ayer y ya no se puede marcar. Recargá la pantalla.");
   }
@@ -1030,14 +1092,10 @@ export async function calcularAdherencia(
   let rachaDias = 0;
   let rachaRota = false;
 
-  for (const { fecha: fechaStr, dia: diaSemana } of diasVentana) {
+  for (const { fecha: fechaStr } of diasVentana) {
     const tomadosHoy = tomasPorFecha.get(fechaStr) ?? new Set<string>();
 
-    const esperadosHoy = medicamentos.filter(
-      (m) =>
-        vigenteEnFecha(m, fechaStr) &&
-        (m.dias_recurrentes.length === 0 || m.dias_recurrentes.includes(diaSemana))
-    );
+    const esperadosHoy = medicamentos.filter((m) => tocaEnFecha(m, fechaStr));
 
     for (const m of esperadosHoy) {
       const stat = porMedicamento.get(m.id)!;

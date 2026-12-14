@@ -1,6 +1,7 @@
 import "server-only";
 
-import { sinTratamientoTerminado, vigenteEnFecha } from "@/lib/medicamentos/cuando";
+import { sinTratamientoTerminado } from "@/lib/medicamentos/cuando";
+import { esEspaciado, textoIntervalo, tocaEnFecha, type ReglaToma } from "@/lib/medicamentos/frecuencia";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { diaSemanaDe, fechaEnAR, horaEnAR, idsOmitidas } from "@/lib/medicamentos/nucleo";
@@ -41,6 +42,7 @@ import {
   payloadTurnoHoy,
   payloadTurnoPersonaHoy,
   payloadTurnoDiaAntes,
+  payloadDosisDiaAntes,
 } from "./mensajes";
 
 // Avisos programados (cron cada 5 min, mismo job `dosis-vencidas`). Cada aviso
@@ -52,6 +54,7 @@ import {
 //   dosis_hora         0..5 min después de hora_programada   medicamento
 //   dosis_segundo      30..60 min después, si hubo dosis_hora medicamento
 //   dosis_pospuesta    hasta vencida (<45 min), sin tomar    posposición
+//   dosis_dia_antes    el día anterior 20:00-22:59, remedio "cada cierto tiempo" de más de 10 días  medicamento (fecha = mañana)
 //   turno_dia_antes    el día anterior 20:00-22:59           turno
 //   turno_2h           105..120 min antes del turno          turno
 //   turno_hoy          turno de hoy sin aviso la noche anterior (cargado hoy), una vez
@@ -78,6 +81,7 @@ export type ResumenProgramados = {
   dosisHora: number;
   dosisSegundo: number;
   dosisPospuesta: number;
+  dosisDiaAntes: number;
   turnoDiaAntes: number;
   turno2h: number;
   turnoHoy: number;
@@ -95,7 +99,7 @@ export type ResumenProgramados = {
   errorCumpleanos?: string;
 };
 
-type FilaMedicamento = {
+type FilaMedicamento = ReglaToma & {
   id: string;
   forma?: string;
   usuario_id: string;
@@ -132,11 +136,6 @@ async function tomadasHoyAR(admin: Cliente, medicamentoIds: string[], hoyAR: str
   return tomadas;
 }
 
-function aplicaHoy(m: FilaMedicamento, dia: DiaSemana): boolean {
-  const dias = m.dias_recurrentes ?? [];
-  return dias.length === 0 || dias.includes(dia);
-}
-
 function conDatosDosis(m: FilaMedicamento, fechaAR: string) {
   return {
     medicamentoId: m.id,
@@ -157,6 +156,7 @@ export async function procesarAvisosProgramados(admin: Cliente, ahora: Date = ne
     dosisHora: 0,
     dosisSegundo: 0,
     dosisPospuesta: 0,
+    dosisDiaAntes: 0,
     turnoDiaAntes: 0,
     turno2h: 0,
     turnoHoy: 0,
@@ -184,7 +184,21 @@ export async function procesarAvisosProgramados(admin: Cliente, ahora: Date = ne
   if (errorMeds) throw new Error(`No se pudieron leer los medicamentos: ${errorMeds.message}`);
   const medicamentos = (medsData ?? []) as FilaMedicamento[];
   const medPorId = new Map(medicamentos.map((m) => [m.id, m]));
-  const deHoy = medicamentos.filter((m) => aplicaHoy(m, diaHoy) && vigenteEnFecha(m, hoyAR));
+  const deHoy = medicamentos.filter((m) => tocaEnFecha(m, hoyAR));
+  // Remedios espaciados que tocan mañana: uno por remedio (nombre + persona) aunque tenga varias tomas.
+  const vistosDiaAntes = new Set<string>();
+  const candDiaAntes =
+    horaAR >= "20:00" && horaAR < "23:00"
+      ? medicamentos
+          .filter((m) => esEspaciado(m) && tocaEnFecha(m, mananaAR))
+          .sort((a, b) => a.hora_programada.localeCompare(b.hora_programada))
+          .filter((m) => {
+            const clave = `${m.usuario_id}|${m.nombre.trim().toLowerCase()}`;
+            if (vistosDiaAntes.has(clave)) return false;
+            vistosDiaAntes.add(clave);
+            return true;
+          })
+      : [];
 
   const { data: posData } = await admin.from("posposiciones").select("id, medicamento_id, usuario_id, fecha, hasta").eq("fecha", hoyAR);
   const posposiciones = (posData ?? []) as FilaPosposicion[];
@@ -211,7 +225,9 @@ export async function procesarAvisosProgramados(admin: Cliente, ahora: Date = ne
     if (vencidaHace < 0 || vencidaHace > MAX_MIN_DESDE_POSPUESTA) return false;
     // Solo la última posposición de la dosis cuenta.
     const mayor = Math.max(...(posPorMed.get(p.medicamento_id) ?? []).map((x) => new Date(x.hasta).getTime()));
-    return new Date(p.hasta).getTime() === mayor && medPorId.has(p.medicamento_id);
+    // Solo si el remedio toca HOY: su botón "Ya la tomé" marca la toma de hoy.
+    const m = medPorId.get(p.medicamento_id);
+    return new Date(p.hasta).getTime() === mayor && !!m && tocaEnFecha(m, hoyAR);
   });
 
   // Alertas al cuidador de hoy todavía sin "ya tomó".
@@ -269,6 +285,7 @@ export async function procesarAvisosProgramados(admin: Cliente, ahora: Date = ne
   candPospuesta.forEach((p) => usuarios.add(p.usuario_id));
   turnos.forEach((t) => usuarios.add(t.usuario_id));
   stockBajo.forEach((i) => usuarios.add(i.usuario_id));
+  candDiaAntes.forEach((m) => usuarios.add(m.usuario_id));
   const prefsMapa = await obtenerPreferenciasDe(admin, [...usuarios]);
   const prefsDe = (id: string): PreferenciasAvisos => prefsMapa.get(id) ?? PREFERENCIAS_POR_DEFECTO;
   const silenciado = (id: string) => enSilencioNocturno(prefsDe(id), horaAR);
@@ -320,6 +337,22 @@ export async function procesarAvisosProgramados(admin: Cliente, ahora: Date = ne
       payload
     );
     resumen.dosisPospuesta++;
+  }
+
+  // c) La noche anterior a un remedio espaciado (más de 10 días): "Mañana te toca…".
+  //    Solo a la persona (decisión 2026-12-05: al familiar le llega el aviso de siempre si no la marca).
+  for (const m of candDiaAntes) {
+    const prefs = prefsDe(m.usuario_id);
+    if (!prefs.recordatorio_dosis || silenciado(m.usuario_id)) continue;
+    if (!(await reclamarEnvio(admin, "dosis_dia_antes", m.id, mananaAR, m.usuario_id))) continue;
+    const payload = payloadDosisDiaAntes({ ...conDatosDosis(m, mananaAR), cada: textoIntervalo(m) });
+    await entregarAviso(
+      admin,
+      m.usuario_id,
+      { tipo: "dosis_dia_antes", titulo: payload.title, cuerpo: payload.body, url: payload.url, datos: { medicamentoId: m.id } },
+      payload
+    );
+    resumen.dosisDiaAntes++;
   }
 
   // e) Turnos: el día anterior a las 20:00 y 2 h antes.

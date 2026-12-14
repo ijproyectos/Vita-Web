@@ -48,6 +48,7 @@ const ESTILO_POR_TIPO: Record<string, Estilo> = {
   invitacion_aceptada: OK,
   medicion_persona: { icon: "chart", clases: OK.clases },
   dosis_pospuesta: { icon: "clock", clases: OK.clases },
+  dosis_dia_antes: { icon: "calendar", clases: OK.clases },
   dosis_segundo: ALERTA,
   dosis_vencida_cuidador: ALERTA,
   dosis_resuelta_cuidador: OK,

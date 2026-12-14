@@ -104,7 +104,8 @@ async function cargarLote(admin: Cliente, personas: Persona[], hoy: string, ahor
       (d, h) =>
         admin
           .from("medicamentos")
-          .select("id, usuario_id, nombre, forma, momento_dia, hora_programada, dias_recurrentes, cantidad_por_toma, inventario_id, fecha_fin, created_at")
+          // "*": trae `fecha_fin` (052) y el intervalo (066) si existen, sin romper si todavía no.
+          .select("*")
           .in("usuario_id", ids)
           .order("id")
           .range(d, h),

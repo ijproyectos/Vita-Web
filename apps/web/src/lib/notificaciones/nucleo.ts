@@ -1,12 +1,10 @@
 import "server-only";
 
-import { vigenteEnFecha } from "@/lib/medicamentos/cuando";
+import { tocaEnFecha, type ReglaToma } from "@/lib/medicamentos/frecuencia";
 
 import { esEmailDeCuentaPorCodigo } from "@/lib/acceso-codigo/tipos";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  aplicaEnDia,
-  diaSemanaDe,
   esDosisDeAyerVencida,
   esDosisVencida,
   fechaAyerEnAR,
@@ -24,7 +22,7 @@ type Cliente = SupabaseClient;
 
 const GRACIA_MIN_DEFAULT = 30;
 
-type FilaMedicamento = {
+type FilaMedicamento = ReglaToma & {
   id: string;
   usuario_id: string;
   nombre: string;
@@ -61,7 +59,6 @@ export async function detectarDosisVencidas(
   ahora: Date = new Date(),
   graciaMin: number = GRACIA_MIN_DEFAULT
 ): Promise<DosisVencida[]> {
-  const diaHoy = diaSemanaDe(ahora);
   const horaAR = horaEnAR(ahora);
 
   const { data: medicamentos, error } = await admin
@@ -92,16 +89,14 @@ export async function detectarDosisVencidas(
   // misma dosis de hoy. Un medicamento puede aparecer dos veces (ayer y hoy).
   const hoyAR = fechaEnAR(ahora);
   const ayerAR = fechaAyerEnAR(ahora);
-  const diaAyer = diaSemanaDe(new Date(ahora.getTime() - 24 * 60 * 60 * 1000));
   type Candidato = FilaMedicamento & { fechaAR: string };
   const candidatos: Candidato[] = [];
   for (const m of (medicamentos ?? []) as FilaMedicamento[]) {
     const gracia = graciaPorElder.get(m.usuario_id) ?? graciaMin;
-    const fila = { dias_recurrentes: m.dias_recurrentes ?? [] };
-    if (aplicaEnDia(fila, diaHoy) && vigenteEnFecha(m, hoyAR) && esDosisVencida(m.hora_programada, horaAR, gracia)) {
+    if (tocaEnFecha(m, hoyAR) && esDosisVencida(m.hora_programada, horaAR, gracia)) {
       candidatos.push({ ...m, fechaAR: hoyAR });
     }
-    if (aplicaEnDia(fila, diaAyer) && vigenteEnFecha(m, ayerAR) && esDosisDeAyerVencida(m.hora_programada, horaAR, gracia)) {
+    if (tocaEnFecha(m, ayerAR) && esDosisDeAyerVencida(m.hora_programada, horaAR, gracia)) {
       candidatos.push({ ...m, fechaAR: ayerAR });
     }
   }
