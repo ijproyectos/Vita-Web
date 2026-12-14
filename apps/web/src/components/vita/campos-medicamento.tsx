@@ -127,24 +127,52 @@ export function HojaCuando({
   /** Ofrecer "Cada cierto tiempo" (medicamentos; los monitoreos no lo tienen). */
   conIntervalo?: boolean;
 }) {
-  const [algunos, setAlgunos] = useState(false);
-  const cada = conIntervalo ? valor.cada ?? null : null;
-  const mostrarDias = !cada && (algunos || valor.dias.length > 0);
-
   return (
     <Hoja abierto={abierto} onCerrar={onCerrar}>
       <SheetTitle className="font-heading text-[21px] font-extrabold tracking-[-0.02em]">{titulo}</SheetTitle>
       <SheetDescription className="sr-only">Elegí los días y hasta cuándo</SheetDescription>
+      <CamposCuando valor={valor} onCambio={onCambio} conIntervalo={conIntervalo} />
+      <button type="button" onClick={onCerrar} className={CLASE_BOTON_LISTO}>
+        Listo
+      </button>
+    </Hoja>
+  );
+}
 
-      <div className="eyebrow mb-2.5 mt-[18px] text-subtle">Días</div>
-      <div className="flex gap-2">
+/**
+ * Días ("Todos los días" / "Algunos días" / "Cada cierto tiempo") y "Hasta
+ * cuándo". Lo usan la hoja "¿Cuándo lo toma?" de la app y, en versión
+ * `compacto`, la tarjeta de remedios de la charla del onboarding: mismas
+ * opciones y mismos textos en los dos lados.
+ */
+export function CamposCuando({
+  valor,
+  onCambio,
+  conIntervalo = false,
+  compacto = false,
+}: {
+  valor: CuandoForm;
+  onCambio: (cuando: CuandoForm) => void;
+  conIntervalo?: boolean;
+  compacto?: boolean;
+}) {
+  const [algunos, setAlgunos] = useState(false);
+  const cada = conIntervalo ? valor.cada ?? null : null;
+  const mostrarDias = !cada && (algunos || valor.dias.length > 0);
+  const opcion = compacto ? "rounded-full px-3 py-[7px] text-[12px]" : "rounded-full px-[17px] py-[11px] text-[13.5px]";
+  const etiqueta = compacto ? "mb-1.5 px-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-subtle" : "eyebrow mb-2.5 text-subtle";
+
+  return (
+    <>
+      <div className={cn(etiqueta, compacto ? "" : "mt-[18px]")}>Días</div>
+      <div className={cn("flex flex-wrap", compacto ? "gap-1.5" : "gap-2")}>
         <button
           type="button"
           onClick={() => {
             setAlgunos(false);
             onCambio({ ...valor, dias: [], cada: null });
           }}
-          className={cn("rounded-full px-[17px] py-[11px] text-[13.5px]", claseOpcion(!mostrarDias && !cada))}
+          className={cn(opcion, claseOpcion(!mostrarDias && !cada))}
         >
           Todos los días
         </button>
@@ -154,7 +182,7 @@ export function HojaCuando({
             setAlgunos(true);
             if (cada) onCambio({ ...valor, cada: null });
           }}
-          className={cn("rounded-full px-[17px] py-[11px] text-[13.5px]", claseOpcion(mostrarDias))}
+          className={cn(opcion, claseOpcion(mostrarDias))}
         >
           Algunos días
         </button>
@@ -165,14 +193,14 @@ export function HojaCuando({
           onClick={() => {
             if (!cada) onCambio({ ...valor, dias: [], cada: { cantidad: 1, unidad: "meses", desde: fechaHoyAR() } });
           }}
-          className={cn("mt-2 rounded-full px-[17px] py-[11px] text-[13.5px]", claseOpcion(!!cada))}
+          className={cn(compacto ? "mt-1.5 self-start" : "mt-2", opcion, claseOpcion(!!cada))}
         >
           Cada cierto tiempo
         </button>
       )}
-      {cada && <CamposIntervalo valor={cada} onCambio={(nuevo) => onCambio({ ...valor, dias: [], cada: nuevo })} />}
+      {cada && <CamposIntervalo valor={cada} onCambio={(nuevo) => onCambio({ ...valor, dias: [], cada: nuevo })} compacto={compacto} />}
       {mostrarDias && (
-        <div className="mt-3 grid grid-cols-7 gap-1.5">
+        <div className={cn("grid grid-cols-7", compacto ? "mt-2 gap-1" : "mt-3 gap-1.5")}>
           {DIAS_CUANDO.map((d) => (
             <button
               key={d.dia}
@@ -180,7 +208,7 @@ export function HojaCuando({
               aria-label={d.corto}
               aria-pressed={valor.dias.includes(d.dia)}
               onClick={() => onCambio({ ...valor, dias: alternarDia(valor.dias, d.dia) })}
-              className={cn("aspect-square rounded-full p-0 text-sm", claseOpcion(valor.dias.includes(d.dia)))}
+              className={cn("aspect-square rounded-full p-0", compacto ? "text-[12px]" : "text-sm", claseOpcion(valor.dias.includes(d.dia)))}
             >
               {d.letra}
             </button>
@@ -188,14 +216,14 @@ export function HojaCuando({
         </div>
       )}
 
-      <div className="eyebrow mb-2.5 mt-[22px] text-subtle">Hasta cuándo</div>
-      <div className="flex flex-wrap gap-2">
+      <div className={cn(etiqueta, compacto ? "mt-3" : "mt-[22px]")}>Hasta cuándo</div>
+      <div className={cn("flex flex-wrap", compacto ? "gap-1.5" : "gap-2")}>
         {OPCIONES_HASTA.map((o) => (
           <button
             key={String(o.valor)}
             type="button"
             onClick={() => onCambio({ ...valor, hasta: o.valor })}
-            className={cn("rounded-full px-[17px] py-[11px] text-[13.5px]", claseOpcion(valor.hasta === o.valor))}
+            className={cn(opcion, claseOpcion(valor.hasta === o.valor))}
           >
             {o.etiqueta}
           </button>
@@ -208,13 +236,13 @@ export function HojaCuando({
           min={fechaHoyAR()}
           aria-label="Fecha de fin"
           onChange={(e) => onCambio({ ...valor, fechaElegida: e.target.value })}
-          className="mt-3 w-full rounded-full border border-foreground/10 bg-card px-[18px] py-[13px] text-[14.5px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          className={cn(
+            "w-full rounded-full border border-foreground/10 bg-card font-bold outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+            compacto ? "mt-2 px-3.5 py-2 text-[13px]" : "mt-3 px-[18px] py-[13px] text-[14.5px]"
+          )}
         />
       )}
-      <button type="button" onClick={onCerrar} className={CLASE_BOTON_LISTO}>
-        Listo
-      </button>
-    </Hoja>
+    </>
   );
 }
 
@@ -230,19 +258,22 @@ const CLASE_PASO = "flex size-11 items-center justify-center rounded-full bg-car
 function CamposIntervalo({
   valor,
   onCambio,
+  compacto = false,
 }: {
   valor: { cantidad: number; unidad: UnidadIntervalo; desde: string };
   onCambio: (v: { cantidad: number; unidad: UnidadIntervalo; desde: string }) => void;
+  compacto?: boolean;
 }) {
+  const paso = compacto ? CLASE_PASO.replace("size-11", "size-8").replace("text-[20px]", "text-[16px]") : CLASE_PASO;
   const cambiarCantidad = (n: number) => onCambio({ ...valor, cantidad: Math.min(INTERVALO_MAXIMO, Math.max(1, n)) });
   return (
-    <div className="mt-3 flex flex-col gap-3 rounded-[var(--radius-item)] bg-canvas p-3.5">
+    <div className={cn("flex flex-col rounded-[var(--radius-item)] bg-canvas", compacto ? "mt-2 gap-2 p-2.5" : "mt-3 gap-3 p-3.5")}>
       <div className="flex items-center gap-3">
-        <span className="text-[14px] font-bold">Cada</span>
-        <button type="button" aria-label="Menos" disabled={valor.cantidad <= 1} onClick={() => cambiarCantidad(valor.cantidad - 1)} className={CLASE_PASO}>
+        <span className={cn("font-bold", compacto ? "text-[13px]" : "text-[14px]")}>Cada</span>
+        <button type="button" aria-label="Menos" disabled={valor.cantidad <= 1} onClick={() => cambiarCantidad(valor.cantidad - 1)} className={paso}>
           −
         </button>
-        <span aria-live="polite" className="min-w-8 text-center font-heading text-[20px] font-extrabold">
+        <span aria-live="polite" className={cn("min-w-8 text-center font-heading font-extrabold", compacto ? "text-[16px]" : "text-[20px]")}>
           {valor.cantidad}
         </span>
         <button
@@ -250,31 +281,31 @@ function CamposIntervalo({
           aria-label="Más"
           disabled={valor.cantidad >= INTERVALO_MAXIMO}
           onClick={() => cambiarCantidad(valor.cantidad + 1)}
-          className={CLASE_PASO}
+          className={paso}
         >
           +
         </button>
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className={cn("flex flex-wrap", compacto ? "gap-1.5" : "gap-2")}>
         {UNIDADES.map((u) => (
           <button
             key={u.valor}
             type="button"
             aria-pressed={valor.unidad === u.valor}
             onClick={() => onCambio({ ...valor, unidad: u.valor })}
-            className={cn("rounded-full px-[17px] py-[11px] text-[13.5px]", claseOpcion(valor.unidad === u.valor))}
+            className={cn(compacto ? "rounded-full px-3 py-[7px] text-[12px]" : "rounded-full px-[17px] py-[11px] text-[13.5px]", claseOpcion(valor.unidad === u.valor))}
           >
             {valor.cantidad === 1 ? u.uno : u.varios}
           </button>
         ))}
       </div>
       <label className="flex flex-col gap-1.5">
-        <span className="eyebrow text-subtle">Primera toma</span>
+        <span className={compacto ? "px-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-subtle" : "eyebrow text-subtle"}>Primera toma</span>
         <input
           type="date"
           value={valor.desde}
           onChange={(e) => e.target.value && onCambio({ ...valor, desde: e.target.value })}
-          className="w-full rounded-full border border-foreground/10 bg-card px-[18px] py-[13px] text-[14.5px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          className={cn("w-full rounded-full border border-foreground/10 bg-card font-bold outline-none focus-visible:ring-2 focus-visible:ring-primary/40", compacto ? "px-3.5 py-2 text-[13px]" : "px-[18px] py-[13px] text-[14.5px]")}
         />
       </label>
     </div>

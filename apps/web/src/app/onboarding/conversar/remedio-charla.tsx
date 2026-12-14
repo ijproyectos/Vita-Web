@@ -2,16 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CampoMedicamento } from "@/components/vita/campo-medicamento";
-import { SelectForma } from "@/components/vita/campos-medicamento";
+import { CamposCuando, SelectForma } from "@/components/vita/campos-medicamento";
 import { VitaIcon } from "@/lib/vita-icons";
 import { cn } from "@/lib/utils";
 import { separarDosis } from "@/lib/inventario/tipos";
 import { horaParaMomento, momentoDelDia, moverHora } from "@/lib/rutina/momento";
 import { MOMENTOS_SELECTOR } from "@/lib/medicamentos/comidas";
 import { CONFIG_FORMA, frecuenciaDeTomas, type FormaMedicamento } from "@/lib/medicamentos/forma";
-import { alternarDia, resumenCuando, CUANDO_INICIAL, DIAS_CUANDO, fechaFinDe, fechaHoyAR, OPCIONES_HASTA, type CuandoForm } from "@/lib/medicamentos/cuando";
+import { resumenCuando, CUANDO_INICIAL, fechaFinDe, fechaHoyAR, type CuandoForm } from "@/lib/medicamentos/cuando";
 import type { EstadoAccion } from "@/lib/acciones";
-import { INTERVALO_MAXIMO, type Intervalo, type UnidadIntervalo } from "@/lib/medicamentos/frecuencia";
 import { MAX_HORAS_MED, siguienteHoraMed, textoVeces } from "./medicamento-guiado";
 
 // Alta de un remedio DENTRO de la charla: los mismos datos que "Agregar
@@ -20,12 +19,6 @@ import { MAX_HORAS_MED, siguienteHoraMed, textoVeces } from "./medicamento-guiad
 // Guarda con la misma función que la app (crearMedicamentoCharlaAction ->
 // altaDesdeFormulario). La cantidad por toma y el stock quedan para la app.
 
-const UNIDADES_CHARLA: { valor: UnidadIntervalo; uno: string; varios: string }[] = [
-  { valor: "dias", uno: "día", varios: "días" },
-  { valor: "semanas", uno: "semana", varios: "semanas" },
-  { valor: "meses", uno: "mes", varios: "meses" },
-];
-const HASTA_CHARLA = OPCIONES_HASTA.filter((o) => o.valor !== "fecha" && o.valor !== 1);
 const CLASE_CAMPO =
   "h-10 w-full rounded-full border border-foreground/10 bg-canvas px-3.5 text-[13.5px] font-semibold outline-none placeholder:font-medium placeholder:text-faint focus-visible:ring-2 focus-visible:ring-primary/40";
 
@@ -131,7 +124,6 @@ function FormRemedio({
   const [activa, setActiva] = useState(0);
   const [cuando, setCuando] = useState<CuandoForm>(CUANDO_INICIAL);
   const [verCuando, setVerCuando] = useState(false);
-  const [modo, setModo] = useState<"todos" | "algunos" | "cada">("todos");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const raiz = useRef<HTMLDivElement>(null);
@@ -143,7 +135,8 @@ function FormRemedio({
 
   const hora = horas[activa];
   const repetidas = new Set(horas).size !== horas.length;
-  const puedeGuardar = nombre.trim() !== "" && !repetidas && !guardando;
+  const fechaFinElegida = fechaFinDe(cuando, fechaHoyAR());
+  const puedeGuardar = nombre.trim() !== "" && !repetidas && !guardando && (cuando.hasta !== "fecha" || fechaFinElegida !== null);
   const cambiarHora = (nueva: string) => setHoras((h) => h.map((x, i) => (i === activa ? nueva : x)));
 
   function agregarHora() {
@@ -154,20 +147,6 @@ function FormRemedio({
   function quitarHora(i: number) {
     setHoras((h) => h.filter((_, k) => k !== i));
     setActiva((a) => (a >= i && a > 0 ? a - 1 : a));
-  }
-
-  // Vitamina D cada 2 meses: "Cada tanto" (cada N días/semanas/meses desde la primera toma).
-  function elegirModo(m: "todos" | "algunos" | "cada") {
-    setModo(m);
-    setCuando((c) =>
-      m === "cada"
-        ? { ...c, dias: [], cada: c.cada ?? { cantidad: 1, unidad: "meses", desde: fechaHoyAR() } }
-        : { ...c, dias: m === "todos" ? [] : c.dias, cada: null }
-    );
-  }
-
-  function cambiarCada(parcial: Partial<Intervalo>) {
-    setCuando((c) => (c.cada ? { ...c, cada: { ...c.cada, ...parcial, cantidad: Math.min(INTERVALO_MAXIMO, Math.max(1, parcial.cantidad ?? c.cada.cantidad)) } } : c));
   }
 
   async function guardar() {
@@ -300,81 +279,8 @@ function FormRemedio({
 
       {verCuando ? (
         <>
-      <div>
-          <Etiqueta>¿Cada cuánto?</Etiqueta>
-          <div className="flex gap-1">
-            {(
-              [
-                ["todos", "Todos los días"],
-                ["algunos", "Algunos días"],
-                ["cada", "Cada tanto"],
-              ] as const
-            ).map(([m, texto]) => (
-              <Chip key={m} activo={modo === m} onClick={() => elegirModo(m)} className="flex-1 px-1">
-                {texto}
-              </Chip>
-            ))}
-          </div>
-          {modo === "algunos" && (
-            <div className="mt-1.5 flex gap-1">
-              {DIAS_CUANDO.map((d) => (
-                <Chip
-                  key={d.dia}
-                  activo={cuando.dias.includes(d.dia)}
-                  onClick={() => setCuando((c) => ({ ...c, dias: alternarDia(c.dias, d.dia) }))}
-                  aria-label={d.corto}
-                  className="flex-1 px-0"
-                >
-                  {d.letra}
-                </Chip>
-              ))}
-            </div>
-          )}
-          {modo === "cada" && cuando.cada && (
-            <div className="mt-1.5 flex flex-col gap-1.5 rounded-[12px] bg-canvas p-2">
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="px-1 text-[12.5px] font-bold">Cada</span>
-                <div className="flex h-[30px] items-center rounded-full bg-secondary">
-                  <button type="button" aria-label="Menos" disabled={cuando.cada.cantidad <= 1} onClick={() => cambiarCada({ cantidad: cuando.cada!.cantidad - 1 })} className="h-[30px] w-8 text-[16px] font-bold text-slate-brand disabled:opacity-40">
-                    −
-                  </button>
-                  <span aria-live="polite" className="min-w-5 text-center text-[14px] font-extrabold tabular-nums">
-                    {cuando.cada.cantidad}
-                  </span>
-                  <button type="button" aria-label="Más" disabled={cuando.cada.cantidad >= INTERVALO_MAXIMO} onClick={() => cambiarCada({ cantidad: cuando.cada!.cantidad + 1 })} className="h-[30px] w-8 text-[16px] font-bold text-slate-brand disabled:opacity-40">
-                    +
-                  </button>
-                </div>
-                <div className="flex w-full gap-1">
-                  {UNIDADES_CHARLA.map((u) => (
-                    <Chip key={u.valor} activo={cuando.cada!.unidad === u.valor} onClick={() => cambiarCada({ unidad: u.valor })} className="flex-1 px-0">
-                      {cuando.cada!.cantidad === 1 ? u.uno : u.varios}
-                    </Chip>
-                  ))}
-                </div>
-              </div>
-              <label className="flex items-center gap-2 px-1">
-                <span className="text-[12px] font-bold text-subtle">Primera toma</span>
-                <input
-                  type="date"
-                  value={cuando.cada.desde}
-                  onChange={(e) => e.target.value && cambiarCada({ desde: e.target.value })}
-                  className="h-[30px] min-w-0 flex-1 rounded-full border border-foreground/10 bg-card px-3 text-[12.5px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                />
-              </label>
-            </div>
-          )}
-        </div>
-  
-        <div>
-          <Etiqueta>¿Hasta cuándo?</Etiqueta>
-          <div className="flex flex-wrap gap-1">
-            {HASTA_CHARLA.map((o) => (
-              <Chip key={String(o.valor)} activo={cuando.hasta === o.valor} onClick={() => setCuando((c) => ({ ...c, hasta: o.valor }))} className="px-2.5">
-                {o.etiqueta}
-              </Chip>
-            ))}
-          </div>
+      <div className="flex flex-col">
+          <CamposCuando valor={cuando} onCambio={setCuando} conIntervalo compacto />
         </div>
         </>
       ) : (
