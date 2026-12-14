@@ -33,7 +33,7 @@ export async function guardarUsoAppAction(usoApp: UsoApp): Promise<ErrorAccion> 
 }
 
 // "Omitir" de la bienvenida (/onboarding/inicio): se salta la intro y el
-// "¿cómo vas a usar vita?" y va directo a cargar datos (/onboarding/conversar).
+// "¿A quién querés cuidar con vita?" y va directo a cargar datos (/onboarding/conversar).
 // NO marca el onboarding como completo. Como el chat necesita `uso_app`, si
 // todavía no hay respuesta se asume "yo" (se puede cambiar desde el perfil).
 export async function omitirIntroAction() {

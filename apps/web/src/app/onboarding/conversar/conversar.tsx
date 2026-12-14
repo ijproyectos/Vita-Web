@@ -639,16 +639,20 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
 
   async function irAVosAhora() {
     agregarBurbujaUsuario("Sumarme yo");
-    setTabActiva("vos");
     // uso_app pasa a "ambos". Si falla no se corta el chat: "cuido" y
     // "ambos" siguen el mismo camino.
     const r = await marcarUsoAmbosAction();
     if (r.status === "error") toast.error("No pudimos actualizar tu perfil de uso, seguimos igual.");
+    pasarAVos();
+  }
+
+  function pasarAVos(texto = "¡Genial! Ahora vos.") {
+    setTabActiva("vos");
     setResumen(RESUMEN_VACIO);
     setRemedios([]);
     setTurnos([]);
     setCola(null);
-    decir("¡Genial! Ahora vos.");
+    decir(texto);
     avanzar("vos");
   }
 
@@ -704,6 +708,12 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   function preguntarSumarse() {
     setVista({ tipo: "espera" });
     setPersonaCompleta(true);
+    // Marcó "A mí" y "A alguien de mi familia" al empezar: no se le vuelve a
+    // preguntar si se suma, se pasa directo a vos.
+    if (usoApp === "ambos") {
+      window.setTimeout(() => pasarAVos("Ahora sigamos con vos."), 650);
+      return;
+    }
     window.setTimeout(() => {
       agregarBurbujaVita("¿Querés sumarte vos también?");
       setVista({ tipo: "handoff-vos" });

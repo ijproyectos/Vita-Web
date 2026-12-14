@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/dal";
 import { PantallaInicio } from "./pantalla";
 
 // La bienvenida vive ANTES del login (/login, V7 "Bienvenida"), así que acá
-// ya no hay intro: quien llega sin código sigue al "¿Cómo vas a usar Vita?".
+// ya no hay intro: quien llega sin código sigue al "¿A quién querés cuidar con vita?".
 // Esta ruta queda solo para reclamar un código de vínculo ya logueado/a:
 // `?modo=codigo` (link "Tengo Google y un código" de /login) abre la pantalla
 // vacía; `?codigo=` (deep link de /onboarding/vincular-cuidado, mail o

@@ -60,7 +60,7 @@ function urlCallback(next: string): string {
 }
 
 // Destino tras confirmar el mail / entrar: el primer paso del onboarding es
-// "¿Cómo vas a usar Vita?" (el layout de /app redirige igual si falta).
+// "¿A quién querés cuidar con vita?" (el layout de /app redirige igual si falta).
 const DESTINO_ONBOARDING = "/onboarding/para-quien";
 
 // Deep link para quien ya tiene un código de vínculo pero entra con Google:
