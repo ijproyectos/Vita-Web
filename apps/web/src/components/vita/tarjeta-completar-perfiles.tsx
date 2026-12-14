@@ -7,8 +7,7 @@ import type { Pendientes } from "@/lib/inicio/completar-perfiles";
 
 // "vita te puede recordar…" (Inicio): lo que el onboarding ya no pregunta
 // (turnos y mediciones) para el perfil ABIERTO, de a una cosa por vez:
-// primero los turnos y, cuando ya hay uno o se tocó "No, gracias", las
-// mediciones. El botón abre el formulario, que carga para el perfil abierto
+// mediciones desde las 3 h y turnos desde las 6 h (no salen pegados). El botón abre el formulario, que carga para el perfil abierto
 // (como el resto de la app). Cuándo se muestra lo decide el servidor
 // (pendientesCompletar); "No, gracias" cierra ese tema en este celular.
 
@@ -33,16 +32,8 @@ type Tema = {
   href: string;
 };
 
-// En este orden: se muestra el primero que siga pendiente.
+// En este orden: se muestra el primero que ya pueda aparecer (mediciones a las 3 h, turnos a las 6 h).
 const TEMAS: Tema[] = [
-  {
-    clave: "turnos",
-    icono: "calendar",
-    titulo: (n) => (n ? `Los turnos médicos de ${n}` : "Tus turnos médicos"),
-    detalle: "Cargá un turno y vita te lo recuerda el día antes, con la hora y el lugar.",
-    boton: "Cargar un turno",
-    href: "/app/agregar-turno",
-  },
   {
     clave: "mediciones",
     icono: "activity",
@@ -50,6 +41,14 @@ const TEMAS: Tema[] = [
     detalle: "Presión, azúcar o peso: elegí qué y a qué hora, y vita te recuerda cuándo medir.",
     boton: "Elegir cuándo",
     href: "/app/mi-salud/monitoreo/nuevo",
+  },
+  {
+    clave: "turnos",
+    icono: "calendar",
+    titulo: (n) => (n ? `Los turnos médicos de ${n}` : "Tus turnos médicos"),
+    detalle: "Cargá un turno y vita te lo recuerda el día antes, con la hora y el lugar.",
+    boton: "Cargar un turno",
+    href: "/app/agregar-turno",
   },
 ];
 
