@@ -305,6 +305,8 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   // La rueda devuelve una fecha completa: se cierra sin volver a preguntar.
   function elegirFechaRueda(v: Extract<Vista, { tipo: "nacimiento" }>, dia: number, mes: number, anio: number) {
     agregarBurbujaUsuario(textoFechaElegida(dia, mes, anio));
+    // Sale del paso ya: si no, al terminar de crear el perfil la rueda se volvía a ver un instante.
+    setVista({ tipo: "espera" });
     void decidirNacimiento(v.ctx, { dia, mes, anio }, null, true);
   }
 
@@ -373,11 +375,13 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
 
   async function responderNacimiento(v: Extract<Vista, { tipo: "nacimiento" }>, texto: string) {
     agregarBurbujaUsuario(texto);
+    setVista({ tipo: "espera" });
     setEscribiendo(true);
     const r = await leerNacimientoAction(texto).catch(() => null);
     setEscribiendo(false);
     if (!r || r.status === "error") {
       decir("No te entendí. Escribime la fecha como día/mes/año, por ejemplo 12/3/1950.");
+      setVista(v);
       return;
     }
     // Una fecha inválida se pide de cero; una incompleta se completa con lo que ya se sabía.
@@ -387,6 +391,7 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
 
   async function saltearNacimiento(v: Extract<Vista, { tipo: "nacimiento" }>) {
     agregarBurbujaUsuario(etiquetaSaltearNacimiento(v.motivo));
+    setVista({ tipo: "espera" });
     const nac = resolverNacimiento(v.partes, v.edad, fechaISOEnAR());
     await cerrarNacimiento(v.ctx, nac.tipo === "invalido" ? { tipo: "nada" } : nac);
   }
@@ -754,6 +759,7 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
               texto="Sí, es correcto"
               onClick={() => {
                 agregarBurbujaUsuario("Sí, es correcto");
+                setVista({ tipo: "espera" });
                 void fijarNacimiento(vista.ctx, vista.nac);
               }}
             />
