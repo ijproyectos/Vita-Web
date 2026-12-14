@@ -515,8 +515,8 @@
 }
 
 /* Splash (components/vita/splash-vita.tsx): "¡Hola, soy vita!" letra por letra y vita
-   entra saludando, sobre teal con un brillo al centro. La entrada espera
-   150 ms para no parpadear si la pantalla llega enseguida. Con reduced-motion
+   entra saludando, sobre teal con un brillo al centro (ver splash-inicio.tsx).
+   Con reduced-motion
    no se mueve nada (solo aparece, con vita quieta). */
 .splash-fondo {
   background: radial-gradient(
@@ -526,8 +526,20 @@
     var(--teal-deep) 78%
   );
 }
-.splash-entrada {
-  animation: splash-aparecer 220ms ease-out 150ms both;
+.splash-capa {
+  transition: opacity 320ms ease-out;
+}
+.splash-saliendo {
+  opacity: 0;
+  pointer-events: none;
+}
+/* Rutas sin splash: oculto desde el primer pintado. */
+.sin-splash .splash-capa {
+  display: none;
+}
+/* Ya se vio en esta sesión: solo aparece si la carga tarda más de 400 ms. */
+.splash-repite .splash-capa:not(.splash-saliendo) {
+  animation: splash-aparecer 220ms ease-out 400ms both;
 }
 /* Entrada y después una ola en loop, al ritmo del saludo de vita (1,6 s). */
 .splash-letra {
@@ -602,7 +614,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .splash-entrada,
+  .splash-repite .splash-capa:not(.splash-saliendo),
   .splash-letra,
   .splash-vita {
     animation: none;

@@ -7,19 +7,18 @@
 // la escena). Con reducir movimiento se muestra quieta (saludo-quieto.webp)
 // y no se anima nada. Las animaciones viven en globals.css (`.splash-*`).
 //
-// Sin duración fija: la muestra el `loading.tsx` de la raíz mientras el
-// servidor arma la pantalla y se va sola apenas llegan los datos.
+// La muestra `SplashInicio` (splash-inicio.tsx) al abrir la app.
 const FRASE = "¡Hola, soy vita!";
 // Cada letra por separado (para la entrada y la ola); "vita" va más gruesa.
 const INICIO_VITA = FRASE.indexOf("vita");
 const LETRAS = [...FRASE].map((c, n) => ({ c, n, vita: n >= INICIO_VITA && n < INICIO_VITA + 4 }));
 
-export function SplashVita() {
+export function SplashVita({ saliendo = false }: { saliendo?: boolean }) {
   return (
     <div
       role="status"
       aria-label="¡Hola, soy vita! Cargando"
-      className="splash-entrada splash-fondo fixed inset-0 z-50 flex flex-col items-center justify-center px-6"
+      className={`splash-capa splash-fondo fixed inset-0 z-[100] flex flex-col items-center justify-center px-6 ${saliendo ? "splash-saliendo" : ""}`}
     >
       <div className="relative size-[204px]">
         <picture>
