@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useVolver } from "@/lib/navegacion/rastreador";
 import { toast } from "sonner";
 import { VitaIcon } from "@/lib/vita-icons";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { eliminarEstudioAction } from "../../estudio-actions";
 
 type ArchivoEstudio = { nombreArchivo: string; esPdf: boolean; url: string | null };
@@ -108,36 +109,39 @@ export function EliminarEstudio({ id }: { id: string }) {
     });
   }
 
-  if (!confirmando) {
-    return (
+  // Confirmación en una ventana centrada (pedido 2026-12-13: antes se abría abajo de todo).
+  return (
+    <>
       <button type="button" onClick={() => setConfirmando(true)} className="self-center px-3.5 py-2 text-[13px] font-bold text-destructive">
         Eliminar estudio
       </button>
-    );
-  }
-  return (
-    <div className="flex flex-col gap-3 rounded-[20px] bg-card p-4 shadow-card">
-      <div className="text-[14.5px] font-extrabold">¿Eliminar este estudio?</div>
-      <div className="-mt-1.5 text-[12.5px] font-medium text-slate-brand">Se borra el archivo y no se puede recuperar.</div>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => setConfirmando(false)}
-          disabled={eliminando}
-          className="flex-1 rounded-full border border-foreground/10 bg-transparent p-3 text-[13.5px] font-bold text-slate-brand"
-        >
-          Cancelar
-        </button>
-        <button
-          type="button"
-          onClick={eliminar}
-          disabled={eliminando}
-          className="flex-1 rounded-full bg-destructive p-3 text-[13.5px] font-extrabold text-destructive-foreground disabled:opacity-60"
-        >
-          {eliminando ? "Eliminando…" : "Eliminar"}
-        </button>
-      </div>
-    </div>
+      <Dialog open={confirmando} onOpenChange={(abierto) => !eliminando && setConfirmando(abierto)}>
+        <DialogContent showCloseButton={false} className="max-w-[min(340px,calc(100%-2rem))] gap-3 rounded-[24px] bg-card p-5 sm:max-w-[340px]">
+          <DialogTitle className="font-heading text-lg font-extrabold tracking-[-0.02em]">¿Eliminar este estudio?</DialogTitle>
+          <DialogDescription className="text-[13px] font-medium text-slate-brand">
+            Se borran el archivo y lo que leyó vita. No se puede recuperar.
+          </DialogDescription>
+          <div className="mt-1 flex gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmando(false)}
+              disabled={eliminando}
+              className="flex-1 rounded-full border border-foreground/10 bg-transparent p-3 text-[13.5px] font-bold text-slate-brand"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={eliminar}
+              disabled={eliminando}
+              className="flex-1 rounded-full bg-destructive p-3 text-[13.5px] font-extrabold text-destructive-foreground disabled:opacity-60"
+            >
+              {eliminando ? "Eliminando…" : "Eliminar"}
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

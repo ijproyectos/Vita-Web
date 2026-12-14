@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { DatosExtraidos, EstadoValor, ValorEstudio } from "./tipos";
+import type { DatosExtraidos, EstadoValor, MedicoEstudio, ValorEstudio } from "./tipos";
 
 // Formato CORTO que se le pide a la IA al leer un estudio: todo lo que puede
 // faltar se omite en vez de escribir null, y "normal" no se escribe. Así un
@@ -37,14 +37,32 @@ const ValorCortoSchema = z.object({
     .optional(),
 });
 
+const MedicoCortoSchema = z.object({
+  nombre: z.string().describe("Nombre del profesional tal como está impreso, ej. 'Dra. Ana Pérez'."),
+  matricula: z
+    .string()
+    .describe("Matrícula tal como está impresa, con su tipo, ej. 'MN 123456' o 'MP 4567'. Omitila si no figura.")
+    .optional(),
+});
+
 export const EstudioCortoSchema = z.object({
   tipo: z
     .string()
-    .describe("Tipo de estudio, ej. 'Análisis de sangre completo', 'Radiografía de tórax'. Omitilo si no se puede determinar.")
+    .describe(
+      "Nombre corto del estudio, ej. 'Análisis de sangre completo', 'Radiografía de tórax'. Sin listar entre paréntesis lo que incluye. Omitilo si no se puede determinar."
+    )
     .optional(),
   fecha: z
     .string()
     .describe("Fecha del estudio en formato YYYY-MM-DD, SOLO si está en el documento. Omitila si no figura.")
+    .optional(),
+  lugar: z
+    .string()
+    .describe("Laboratorio, clínica u hospital que hizo el estudio, como está impreso. Omitilo si no figura.")
+    .optional(),
+  medicos: z
+    .array(MedicoCortoSchema)
+    .describe("Médicos que firman, informan o solicitan el estudio, SOLO si están impresos. Omitilo si no figura ninguno.")
     .optional(),
   resumen: z.string().describe("Resumen breve (1-2 oraciones) del contenido o hallazgos del estudio, en español."),
   valores: z
@@ -65,6 +83,8 @@ export function aDatosExtraidos(corto: EstudioCorto): DatosExtraidos {
     tipo: corto.tipo ?? null,
     fecha: corto.fecha ?? null,
     resumen: corto.resumen,
+    lugar: corto.lugar ?? null,
+    medicos: (corto.medicos ?? []).map((m): MedicoEstudio => ({ nombre: m.nombre, matricula: m.matricula ?? null })),
     valores: corto.valores.map((v): ValorEstudio => {
       const min = v.min ?? null;
       const max = v.max ?? null;

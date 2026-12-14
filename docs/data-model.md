@@ -106,6 +106,8 @@ unique `(medicamento_id, fecha)`. Desde la migración 032 `fecha` es la fecha de
 | especialidad | text | |
 | profesional | text | opcional |
 | lugar | text | opcional |
+| medicos | jsonb | opcional, `[{nombre, matricula}]` leídos por la IA, máx. 5 (067) |
+| archivo_hash | text | opcional, sha256 del archivo para avisar "ya subiste este estudio" (067) |
 | fecha | date | |
 | hora | text | "HH:MM" |
 | motivo | text | opcional |
@@ -191,6 +193,8 @@ Filas del feed "Registros" de Mi Salud (`024_consultas_vacunas.sql`, aplicada 20
 `estudios.valores` (jsonb libre, sin migración) admite por valor, además de `{nombre, valor}`: `unidad`, `rango_min`, `rango_max`, `rango_texto` y `estado` (`normal` \| `alto` \| `bajo`), solo si la extracción por IA los leyó del documento; los estudios viejos sin esos campos se siguen mostrando.
 
 **Migración 026 (`026_estudios_lugar.sql`, aplicada 2026-10-22)**: `estudios.lugar text` — lugar del estudio, que el usuario confirma en el paso de revisión del alta (nombre / fecha / lugar). Sin la migración el estudio se guarda igual y el campo "Lugar" no se muestra. Tests: `supabase/tests/estudios-lugar.sql`.
+
+**Migración 067 (`067_estudios_medicos_y_huella.sql`, escrita, NO aplicada)**: `estudios.medicos jsonb` (médicos que firman o piden el estudio, con matrícula como está impresa) y `estudios.archivo_hash text` + índice parcial `(usuario_id, archivo_hash)`. La subida calcula el sha256 y, si la persona ya tiene ese archivo, avisa antes de subir y leer (sin gastar IA ni cupo). Sin la migración el estudio se guarda igual, sin médicos ni huella, y no hay aviso por archivo igual (el aviso por "mismo estudio", misma fecha y nombre base o resultados en común, no la necesita).
 
 ## `sesiones_chat` / `mensajes_chat`
 

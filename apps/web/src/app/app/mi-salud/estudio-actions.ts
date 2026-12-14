@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/dal";
@@ -12,7 +13,18 @@ import { consumirUso, devolverUso } from "@/lib/plan-gratis/nucleo";
 import { MENSAJE_LIMITE_ESTUDIOS } from "@/lib/plan-gratis/logica";
 
 export type ResultadoAnalisis =
-  | { status: "success"; path: string; tipo: string; datos: DatosExtraidos | null }
+  | {
+      status: "success";
+      path: string;
+      tipo: string;
+      datos: DatosExtraidos | null;
+      /** sha256 del archivo, para guardarlo con el estudio. */
+      huella: string;
+      /** Un estudio ya cargado con la misma fecha y nombre (otro archivo). */
+      parecido: estudiosNucleo.EstudioParecido | null;
+    }
+  /** El MISMO archivo ya está cargado: no se subió ni se leyó (no gasta cupo). */
+  | { status: "duplicado"; estudio: estudiosNucleo.EstudioParecido }
   | { status: "error"; message: string };
 
 /**
@@ -41,17 +53,29 @@ export async function analizarEstudioAction(formData: FormData): Promise<Resulta
   let supabase: Awaited<ReturnType<typeof createClient>> | null = null;
   try {
     supabase = await createClient();
+    const bytes = Buffer.from(await archivo.arrayBuffer());
+    const huella = createHash("sha256").update(bytes).digest("hex");
+    // Mismo archivo ya cargado: se avisa ANTES de subir y de gastar IA o cupo.
+    // "Subirlo igual" vuelve a llamar con `igual=1`.
+    if (formData.get("igual") !== "1") {
+      const repetido = await estudiosNucleo.buscarPorHuella(supabase, destino.perfil.id, huella);
+      if (repetido) return { status: "duplicado", estudio: repetido };
+    }
     // Plan gratis (migración 061): 1 análisis por mes por persona. Se chequea y se anota en un solo paso ANTES de
     // subir y de gastar IA, así no se puede superar en paralelo ni "recuperar" borrando el estudio después.
     const uso = await consumirUso(supabase, destino.perfil.id, "analizar_estudio");
     if (!uso.permitido) return { status: "error", message: MENSAJE_LIMITE_ESTUDIOS };
     usoId = uso.usoId;
     const { path, tipo } = await estudiosNucleo.subirArchivo(supabase, destino.perfil.id, archivo);
-    const base64 = Buffer.from(await archivo.arrayBuffer()).toString("base64");
+    const base64 = bytes.toString("base64");
     const resultado = await extraerDatosEstudio(usuario.id, base64, tipo);
     // Si la lectura falló no se gastó IA: no consume el cupo (el estudio se completa a mano).
+    // Sin datos de salud: el motivo es un mensaje nuestro o el error del proveedor.
+    if (!resultado.ok) console.warn("estudios: no se pudo leer el archivo:", resultado.error);
     if (!resultado.ok) await devolverUso(supabase, usoId);
-    return { status: "success", path, tipo, datos: resultado.ok ? estudiosNucleo.sanearExtraccion(resultado.datos) : null };
+    const datos = resultado.ok ? estudiosNucleo.sanearExtraccion(resultado.datos) : null;
+    const parecido = datos ? await estudiosNucleo.buscarParecido(supabase, destino.perfil.id, { nombre: datos.tipo, fecha: datos.fecha, valores: datos.valores }) : null;
+    return { status: "success", path, tipo, datos, huella, parecido };
   } catch (e) {
     if (supabase) await devolverUso(supabase, usoId);
     return { status: "error", message: e instanceof Error ? e.message : "No se pudo subir el estudio." };
@@ -67,6 +91,8 @@ export type DatosGuardarEstudio = {
   lugar: string;
   /** Lo que leyó la IA en el paso 1 (resumen y valores); null si no pudo leer. */
   extraccion: DatosExtraidos | null;
+  /** sha256 del archivo que devolvió el paso 1. */
+  huella?: string;
 };
 
 /** Paso 2: guarda el estudio con lo que el usuario confirmó. */
@@ -93,6 +119,7 @@ export async function guardarEstudioAction(datos: DatosGuardarEstudio): Promise<
       nombre: texto(datos.nombre, 120).trim() || null,
       fecha: texto(datos.fecha, 10).trim() || null,
       lugar: texto(datos.lugar, 120).trim() || null,
+      archivoHash: typeof datos.huella === "string" ? datos.huella : null,
     });
   } catch (e) {
     return { status: "error", message: e instanceof Error ? e.message : "No se pudo guardar el estudio." };

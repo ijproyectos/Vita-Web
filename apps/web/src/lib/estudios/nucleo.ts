@@ -1,7 +1,8 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { TIPO_PDF, type Estudio, type EstudioConUrl, type DatosExtraidos, type EstadoValor, type ValorEstudio } from "./tipos";
+import { esHuellaValida, pareceElMismo } from "./duplicados-logica";
+import { TIPO_PDF, type Estudio, type EstudioConUrl, type DatosExtraidos, type EstadoValor, type MedicoEstudio, type ValorEstudio } from "./tipos";
 
 type Cliente = SupabaseClient;
 
@@ -124,6 +125,8 @@ export async function agregar(
     nombre?: string | null;
     fecha?: string | null;
     lugar?: string | null;
+    /** sha256 en hex del archivo (migración 067). */
+    archivoHash?: string | null;
   }
 ): Promise<Estudio> {
   const fila = {
@@ -137,14 +140,25 @@ export async function agregar(
     estado: datos.extraccion ? "listo" : "error",
   };
   const lugar = textoOnull(datos.lugar, 120);
+  const medicos = normalizarMedicos(datos.extraccion?.medicos);
+  const extras: Record<string, unknown> = {};
+  if (lugar) extras.lugar = lugar;
+  if (medicos.length > 0) extras.medicos = medicos;
+  if (datos.archivoHash && esHuellaValida(datos.archivoHash)) extras.archivo_hash = datos.archivoHash;
 
   let { data, error } = await supabase
     .from("estudios")
-    .insert((lugar ? { ...fila, lugar } : fila) as Record<string, unknown>)
+    .insert({ ...fila, ...extras } as Record<string, unknown>)
     .select()
     .single();
-  // Sin la migración 026 el estudio se guarda igual, sin el lugar.
-  if (error && lugar && faltaColumna(error)) {
+  // Sin la migración 067 (médicos y huella) o la 026 (lugar) el estudio se guarda
+  // igual: primero sin lo de la 067 y, si sigue faltando una columna, sin el lugar.
+  if (error && (extras.medicos || extras.archivo_hash) && faltaColumna(error)) {
+    delete extras.medicos;
+    delete extras.archivo_hash;
+    ({ data, error } = await supabase.from("estudios").insert({ ...fila, ...extras } as Record<string, unknown>).select().single());
+  }
+  if (error && extras.lugar && faltaColumna(error)) {
     ({ data, error } = await supabase.from("estudios").insert(fila).select().single());
   }
 
@@ -154,6 +168,54 @@ export async function agregar(
     throw new Error(`No se pudo guardar el estudio: ${error.message}`);
   }
   return data as Estudio;
+}
+
+export type EstudioParecido = { id: string; nombre: string | null; fecha: string | null; creado: string };
+
+function aParecido(f: { id: string; tipo: string | null; fecha: string | null; created_at: string }): EstudioParecido {
+  return { id: f.id, nombre: f.tipo, fecha: f.fecha, creado: f.created_at };
+}
+
+/** Un estudio de la persona con el MISMO archivo (migración 067). Sin la columna o ante un error: null. */
+export async function buscarPorHuella(supabase: Cliente, usuarioId: string, huella: string): Promise<EstudioParecido | null> {
+  if (!esHuellaValida(huella)) return null;
+  const { data, error } = await supabase
+    .from("estudios")
+    .select("id, tipo, fecha, created_at")
+    .eq("usuario_id", usuarioId)
+    .eq("archivo_hash", huella)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (error || !data?.[0]) return null;
+  return aParecido(data[0]);
+}
+
+/**
+ * Un estudio de la persona que parece el mismo aunque sea otro archivo (otra foto
+ * del mismo papel): misma fecha y mismo nombre base o la mitad de los resultados
+ * iguales (`pareceElMismo`). Sin fecha no se compara (habría demasiados falsos
+ * avisos). Nunca lanza.
+ */
+export async function buscarParecido(
+  supabase: Cliente,
+  usuarioId: string,
+  nuevo: { nombre: string | null; fecha: string | null; valores: ValorEstudio[] }
+): Promise<EstudioParecido | null> {
+  const f = fechaValidaOnull(nuevo.fecha);
+  if (!f) return null;
+  const { data, error } = await supabase
+    .from("estudios")
+    .select("id, tipo, fecha, created_at, valores")
+    .eq("usuario_id", usuarioId)
+    .eq("fecha", f)
+    .order("created_at", { ascending: false })
+    .limit(20);
+  if (error || !data) return null;
+  const candidato = { nombre: nuevo.nombre, valores: nuevo.valores.map((v) => v.nombre) };
+  const igual = data.find((e) =>
+    pareceElMismo(candidato, { nombre: e.tipo, valores: normalizarValores(e.valores).map((v) => v.nombre) })
+  );
+  return igual ? aParecido(igual) : null;
 }
 
 /** ¿Existe `estudios.lugar` (migración 026)? Nunca lanza. */
@@ -183,7 +245,24 @@ export function sanearExtraccion(crudo: unknown): DatosExtraidos | null {
     fecha: fechaValidaOnull(typeof o.fecha === "string" ? o.fecha : null),
     resumen: textoOnull(o.resumen, 2000),
     valores: normalizarValores(o.valores),
+    lugar: textoOnull(o.lugar, 120),
+    medicos: normalizarMedicos(o.medicos),
   };
+}
+
+/** Médicos de una extracción o de la base: entrada no confiable, máx. 5. */
+export function normalizarMedicos(crudo: unknown): MedicoEstudio[] {
+  if (!Array.isArray(crudo)) return [];
+  const salida: MedicoEstudio[] = [];
+  for (const item of crudo) {
+    if (!item || typeof item !== "object") continue;
+    const m = item as Record<string, unknown>;
+    const nombre = textoOnull(m.nombre, 120);
+    if (!nombre) continue;
+    salida.push({ nombre, matricula: textoOnull(m.matricula, 40) });
+    if (salida.length === 5) break;
+  }
+  return salida;
 }
 
 export function esRutaDe(usuarioId: string, path: string): boolean {
@@ -232,7 +311,7 @@ export async function obtener(
 
   if (error) throw new Error(`No se pudo leer el estudio: ${error.message}`);
   if (!data) return null;
-  const estudio = { ...(data as Estudio), valores: normalizarValores((data as Estudio).valores) };
+  const estudio = { ...(data as Estudio), valores: normalizarValores((data as Estudio).valores), medicos: normalizarMedicos((data as Estudio).medicos) };
 
   const { data: firmada } = await supabase.storage
     .from(BUCKET)
