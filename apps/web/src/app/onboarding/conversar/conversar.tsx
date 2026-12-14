@@ -150,12 +150,12 @@ function armarPregunta(paso: PasoConversacion, quien: string | null): { textos: 
       };
     case "condiciones":
       return {
-        textos: [q((n) => `¿${n} tiene alguna condición de salud? Tocá una o escribila; podés sumar varias.`, "¿Tenés alguna condición de salud? Tocá una o escribila; podés sumar varias.")],
+        textos: [q((n) => `¿${n} tiene alguna condición de salud?`, "¿Tenés alguna condición de salud?")],
         vista: { tipo: "multi", paso: "cond" },
       };
     case "alergias":
       return {
-        textos: [q((n) => `¿${n} tiene alguna alergia? Tocá una o escribila; podés sumar varias.`, "¿Alguna alergia? Tocá una o escribila; podés sumar varias.")],
+        textos: [q((n) => `¿${n} tiene alguna alergia?`, "¿Tenés alguna alergia?")],
         vista: { tipo: "multi", paso: "alergia" },
       };
     case "remedios":
@@ -305,7 +305,11 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
       return;
     }
     const pregunta = armarPregunta(paso, c === "persona" ? nombrePersona ?? "esa persona" : null);
-    decir(...previos, ...pregunta.textos);
+    // El "Anotado."/"Dale." va en la misma burbuja que la pregunta siguiente:
+    // un solo mensaje de vita, sin repetir lo que la persona acaba de tocar.
+    const [primera, ...resto] = pregunta.textos;
+    if (previos.length && primera) decir(...previos.slice(0, -1), `${previos[previos.length - 1]} ${primera}`, ...resto);
+    else decir(...previos, ...pregunta.textos);
     setVista(pregunta.vista);
   }
 
@@ -406,7 +410,7 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
       else setHayAvance(true);
     }
     actualizarEstado("vos", { nacimiento: nac, nacimientoRespondido: true });
-    avanzar("vos", [guardar ? "Anotado." : "Dale, seguimos."]);
+    avanzar("vos", [guardar ? "Anotado." : "Dale."]);
   }
 
   async function responderNacimiento(v: Extract<Vista, { tipo: "nacimiento" }>, texto: string, audioSeg?: number) {
@@ -510,11 +514,12 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   function terminarRemedios() {
     const hubo = remediosRonda.current > 0;
     remediosRonda.current = 0;
+    actualizarEstado(clave, { remediosRespondido: true });
     if (hubo && !avisoPastillasDicho.current) {
       avisoPastillasDicho.current = true;
-      decir("Si querés llevar la cuenta de cuántas pastillas quedan, después lo podés hacer desde Mis medicamentos: le sacás una foto al blister.");
+      avanzar(clave, ["Anotado. Si querés llevar la cuenta de cuántas pastillas quedan, después lo podés hacer desde Mis medicamentos: le sacás una foto al blister."]);
+      return;
     }
-    actualizarEstado(clave, { remediosRespondido: true });
     avanzar(clave, [hubo ? "Anotado." : "Dale."]);
   }
 
@@ -624,14 +629,13 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
       }
     }
 
-    const lista = reales.join(", ");
     // Respondida (aunque sea "Ninguna"/"Saltear"): no se vuelve a preguntar.
     if (paso === "cond") {
       actualizarEstado(clave, { condiciones: reales });
-      avanzar(clave, [sola ? "Perfecto, seguimos." : `Anotado: ${lista}.`]);
+      avanzar(clave, [sola ? "Dale." : "Anotado."]);
     } else {
       actualizarEstado(clave, { alergias: reales });
-      avanzar(clave, [sola ? "Buenísimo." : `Anotado: ${lista}.`]);
+      avanzar(clave, [sola ? "Dale." : "Anotado."]);
     }
   }
 
