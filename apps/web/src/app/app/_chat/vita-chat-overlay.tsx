@@ -16,7 +16,7 @@ import { BarraUso, barraUsoTono, sinCupo, textoConsultas, textoRestante } from "
 import type { UsoDiario } from "@/lib/uso-ia/tipos";
 import { MensajeBurbuja, type MensajeChatUI } from "./mensaje-burbuja";
 import { leerTarjetas } from "@/lib/chat/tarjetas";
-import { hayMensajesDeHoy, separadorAntes } from "@/lib/chat/hilo";
+import { diaEnAR, hayMensajesDeHoy, separadorAntes } from "@/lib/chat/hilo";
 import type { MensajeChat } from "@/lib/chat/tipos";
 import { useSilencioVita } from "@/lib/voz/usar-silencio";
 import { useGrabacionVoz } from "@/lib/voz/usar-grabacion-voz";
@@ -94,6 +94,9 @@ export function VitaChatOverlay({
   const router = useRouter();
   const { abierto, mensajeInicial, cerrar } = useChatOverlay();
   const cargadoRef = useRef(false); // no es estado reactivo — solo evita re-pedir el hilo
+  // Día (AR) en que se cargó el hilo: si la app quedó abierta desde ayer, al
+  // abrir el chat hoy se vuelve a cargar y arranca con la bienvenida.
+  const diaCargadoRef = useRef<string | null>(null);
   const [hayMas, setHayMas] = useState(false); // quedan mensajes más viejos (dentro de los 7 días) para subir a buscar
   const [cargandoMas, setCargandoMas] = useState(false);
   // Cuántos mensajes se sumaron ARRIBA: las keys cuentan desde el primero cargado, así los de abajo no se remontan.
@@ -102,6 +105,8 @@ export function VitaChatOverlay({
   const [mensajes, setMensajes] = useState<MensajeChatUI[]>([mensajeBienvenida()]);
   // Hasta que llega el hilo no se muestra la bienvenida (con historia, la pantalla saltaba de la bienvenida a la charla).
   const [hiloListo, setHiloListo] = useState(false);
+  // Día (AR) del hilo que se está mostrando: si ya es otro día, no se muestra mientras se recarga.
+  const [diaHilo, setDiaHilo] = useState<string | null>(null);
   const [entrada, setEntrada] = useState("");
   const [enviando, setEnviando] = useState(false);
   const { silenciada, alternar: alternarSilencio } = useSilencioVita();
@@ -296,26 +301,40 @@ export function VitaChatOverlay({
   // re-render, así que no cae en la regla de "no setState síncrono en un efecto": el estado se actualiza dentro
   // del .then() (async), nunca en el cuerpo del efecto.
   useEffect(() => {
-    if (!abierto || cargadoRef.current) return;
+    if (!abierto || enviando) return;
+    const hoy = diaEnAR(new Date().toISOString());
+    if (cargadoRef.current && diaCargadoRef.current === hoy) return;
+    // Ya había un hilo cargado de otro día: se rearma desde cero (bienvenida y botones si hoy no hubo charla).
+    const recarga = cargadoRef.current;
     cargadoRef.current = true;
+    diaCargadoRef.current = hoy;
     cargarHiloAction()
       .then((r) => {
         setHiloListo(true);
-        if (r.status !== "success" || r.mensajes.length === 0) return;
-        const guardados = r.mensajes.map(aMensajeUI);
-        if (!hayMensajesDeHoy(guardados, Date.now())) {
+        setDiaHilo(hoy);
+        const guardados = r.status === "success" ? r.mensajes.map(aMensajeUI) : [];
+        if (guardados.length === 0 || !hayMensajesDeHoy(guardados, Date.now())) {
           // Primera vez del día: se queda la bienvenida (vita se sigue acordando: la memoria la arma el servidor).
+          if (recarga) {
+            setMensajes([mensajeBienvenida()]);
+            setHayMas(false);
+            setPrefijo(0);
+            setMoodAvatar("idle");
+          }
           return;
         }
         // Si la persona ya escribió mientras cargaba, lo nuevo queda debajo; la bienvenida sobra con historia.
-        setMensajes((prev) => [...guardados, ...prev.filter((m) => !m.bienvenida)]);
-        setHayMas(r.hayMas);
+        setMensajes((prev) => (recarga ? guardados : [...guardados, ...prev.filter((m) => !m.bienvenida)]));
+        setHayMas(r.status === "success" && r.hayMas);
+        if (recarga) setPrefijo(0);
         requestAnimationFrame(() => finRef.current?.scrollIntoView({ behavior: "instant" }));
       })
       .catch(() => setHiloListo(true));
     obtenerUsoHoyAction()
       .then(setUso)
       .catch(() => {});
+    // enviando se lee solo para no rearmar en medio de una respuesta: no tiene que volver a disparar el efecto.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abierto]);
 
   // Nudge desde otra pantalla (ej. "¿Cómo te sentís hoy?" de Home) — se
@@ -652,9 +671,11 @@ export function VitaChatOverlay({
           : moodAvatar;
 
   const agotado = sinCupo(uso);
-  const vacio = hiloListo && mensajes.length <= 1 && !enviando;
+  // El hilo cargado es de otro día (la app quedó abierta): se ve el "cargando" hasta que se rearma.
+  const hiloDeOtroDia = diaHilo !== null && diaHilo !== diaEnAR(new Date().toISOString());
+  const vacio = hiloListo && mensajes.length <= 1 && !enviando && !hiloDeOtroDia;
   // Si la persona ya escribió mientras cargaba, se ve lo suyo en vez del esqueleto.
-  const esperandoHilo = !hiloListo && mensajes.every((m) => m.bienvenida);
+  const esperandoHilo = (!hiloListo && mensajes.every((m) => m.bienvenida)) || (hiloDeOtroDia && !enviando);
   const ahoraMs = new Date().getTime();
 
   // Subir hasta el borde de arriba trae la página anterior sin tocar un botón (el botón queda de respaldo).
