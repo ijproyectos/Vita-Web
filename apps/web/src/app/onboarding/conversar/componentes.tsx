@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { VitaAvatar } from "@/components/vita/v-mark";
 import { VitaIcon } from "@/lib/vita-icons";
@@ -10,6 +10,7 @@ import type { ColorPerfil } from "@/lib/familia/tipos";
 import { MINUTOS_VIGENCIA_CODIGO_ACCESO } from "@/lib/acceso-codigo/tipos";
 import { mensajeCodigoAcceso } from "@/lib/acceso-codigo/enlace";
 import { useGrabacionVoz } from "@/lib/voz/usar-grabacion-voz";
+import type { EstadoVoz } from "@/lib/voz/tipos";
 
 // Piezas de UI compartidas por el onboarding conversacional nuevo
 // (/onboarding/conversar) — bocadillos de chat, chips, indicador de
@@ -192,7 +193,10 @@ export function CampoEntrada({
   const [texto, setTexto] = useState("");
   const inicioGrabacionRef = useRef(0);
 
-  const { estado, iniciar, detener } = useGrabacionVoz({
+  const { estado, iniciar, detener, terminar } = useGrabacionVoz({
+    // Al dictar remedios la gente hace pausas ("Losartán… y… Metformina"): se
+    // espera más antes de cortar solo. Igual se puede tocar "Listo".
+    silencioMs: 2000,
     onTranscripcion: (transcripto) => {
       // new Date() en vez de Date.now() — mismo criterio que el resto del
       // proyecto (ver CLAUDE.md): el lint de pureza de hooks marca
@@ -210,11 +214,7 @@ export function CampoEntrada({
     },
   });
 
-  async function alternarMic() {
-    if (estado !== "inactivo") {
-      detener();
-      return;
-    }
+  async function empezarDictado() {
     inicioGrabacionRef.current = new Date().getTime();
     const resultado = await iniciar();
     if (!resultado.ok) {
@@ -237,6 +237,12 @@ export function CampoEntrada({
   const habilitado = activo && !disabled;
   const puedeEnviar = habilitado && texto.trim() !== "";
 
+  // Mientras dicta, la barra entera cambia: se ve claro que vita escucha,
+  // cuándo está pasando la voz a texto y cómo terminar o cancelar.
+  if (grabando) {
+    return <BarraDictado estado={estado} onListo={terminar} onCancelar={detener} />;
+  }
+
   return (
     <div
       className={cn(
@@ -248,22 +254,17 @@ export function CampoEntrada({
         value={texto}
         onChange={(e) => setTexto(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && enviarTexto()}
-        disabled={!habilitado || grabando}
+        disabled={!habilitado}
         aria-label={activo ? placeholder : "Elegí una opción"}
-        placeholder={
-          !activo ? "Elegí una opción" : grabando ? (estado === "procesando" ? "Transcribiendo…" : "Escuchando…") : placeholder
-        }
+        placeholder={!activo ? "Elegí una opción" : placeholder}
         className="min-w-0 flex-1 bg-transparent py-2.5 text-[15px] font-medium outline-none placeholder:text-subtle disabled:opacity-100"
       />
       {habilitado && !texto.trim() && (
         <button
           type="button"
-          onClick={alternarMic}
-          aria-label={grabando ? "Detener dictado" : "Dictar por voz"}
-          className={cn(
-            "flex size-11 shrink-0 items-center justify-center rounded-full",
-            grabando ? "bg-chip-teal-bg text-primary" : "text-subtle"
-          )}
+          onClick={() => void empezarDictado()}
+          aria-label="Dictar por voz"
+          className="flex size-11 shrink-0 items-center justify-center rounded-full bg-chip-teal-bg text-primary"
         >
           <VitaIcon name="mic" size={18} />
         </button>
@@ -280,6 +281,70 @@ export function CampoEntrada({
       >
         <VitaIcon name="send" size={18} />
       </button>
+    </div>
+  );
+}
+
+/**
+ * La barra mientras se dicta. "escuchando" = el micrófono está abierto pero
+ * todavía no habló; "grabando" = está hablando (ondas); "procesando" = pasa
+ * la voz a texto. "Listo" manda lo dicho (no lo descarta); la X cancela.
+ */
+function BarraDictado({ estado, onListo, onCancelar }: { estado: EstadoVoz; onListo: () => void; onCancelar: () => void }) {
+  const [segundos, setSegundos] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setSegundos((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const procesando = estado === "procesando";
+  const hablando = estado === "grabando";
+  const texto = procesando ? "Escribiendo lo que dijiste…" : hablando ? "Te escucho…" : "Hablá, te escucho";
+  const tiempo = `${Math.floor(segundos / 60)}:${String(segundos % 60).padStart(2, "0")}`;
+
+  return (
+    <div role="status" aria-live="polite" className="flex min-h-[56px] items-center gap-2 rounded-full bg-chip-teal-bg py-[5px] pl-4 pr-[5px] shadow-[0_0_0_2px_var(--primary)]">
+      {procesando ? (
+        <span aria-hidden className="size-5 shrink-0 animate-spin rounded-full border-[2.5px] border-primary/25 border-t-primary motion-reduce:animate-none" />
+      ) : (
+        <span aria-hidden className="relative flex size-5 shrink-0 items-center justify-center">
+          <span className="absolute size-5 animate-ping rounded-full bg-primary/40 motion-reduce:animate-none" />
+          <span className="size-3 rounded-full bg-primary" />
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[14.5px] font-extrabold text-teal-deep">{texto}</div>
+        {!procesando && <div className="text-[11.5px] font-semibold text-teal-deep/75">{tiempo}</div>}
+      </div>
+      {!procesando && (
+        <>
+          {hablando && (
+            <span aria-hidden className="flex h-5 items-center gap-[3px]">
+              {[0, 1, 2, 3].map((i) => (
+                <span
+                  key={i}
+                  className="w-[3px] animate-pulse rounded-full bg-primary motion-reduce:animate-none"
+                  style={{ height: `${[10, 18, 13, 16][i]}px`, animationDelay: `${i * 150}ms`, animationDuration: "700ms" }}
+                />
+              ))}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onCancelar}
+            aria-label="Cancelar dictado"
+            className="flex size-10 shrink-0 items-center justify-center rounded-full text-teal-deep"
+          >
+            <VitaIcon name="close" size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={onListo}
+            className="h-11 shrink-0 rounded-full bg-primary px-5 text-[14px] font-extrabold text-primary-foreground"
+          >
+            Listo
+          </button>
+        </>
+      )}
     </div>
   );
 }

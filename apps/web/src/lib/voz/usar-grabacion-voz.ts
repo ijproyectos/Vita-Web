@@ -47,9 +47,12 @@ function extensionDe(mimeType: string): string {
 export function useGrabacionVoz({
   onTranscripcion,
   onError,
+  silencioMs = SILENCIO_MS,
 }: {
   onTranscripcion: (texto: string) => void;
   onError?: (mensaje: string) => void;
+  /** Cuánto silencio cierra el turno. El dictado del onboarding espera más (la gente hace pausas). */
+  silencioMs?: number;
 }) {
   const [estado, setEstado] = useState<EstadoVoz>("inactivo");
   const estadoRef = useRef<EstadoVoz>("inactivo");
@@ -210,14 +213,14 @@ export function useGrabacionVoz({
         silencioTimeoutRef.current = setTimeout(() => {
           silencioTimeoutRef.current = null;
           detenerSegmento();
-        }, SILENCIO_MS);
+        }, silencioMs);
       }
 
       rafRef.current = requestAnimationFrame(paso);
     };
 
     rafRef.current = requestAnimationFrame(paso);
-  }, [empezarSegmento, detenerSegmento]);
+  }, [empezarSegmento, detenerSegmento, silencioMs]);
 
   const iniciar = useCallback(async (): Promise<ResultadoInicioVoz> => {
     if (
@@ -293,5 +296,21 @@ export function useGrabacionVoz({
     return () => detener();
   }, [detener]);
 
-  return { estado, iniciar, detener, reanudarEscucha, preparar, contextoSuspendido, obtenerEstado };
+  /**
+   * "Listo, ya terminé": si está grabando, corta y TRANSCRIBE lo dicho (no lo
+   * descarta como `detener`); si todavía no habló, apaga el micrófono.
+   */
+  const terminar = useCallback(() => {
+    if (grabandoRef.current) {
+      if (silencioTimeoutRef.current) {
+        clearTimeout(silencioTimeoutRef.current);
+        silencioTimeoutRef.current = null;
+      }
+      detenerSegmento();
+      return;
+    }
+    if (estadoRef.current !== "procesando") detener();
+  }, [detener, detenerSegmento]);
+
+  return { estado, iniciar, detener, terminar, reanudarEscucha, preparar, contextoSuspendido, obtenerEstado };
 }
