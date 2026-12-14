@@ -55,9 +55,10 @@ import { horasDeRemedio, remediosVisibles } from "./medicamento-guiado";
 // CLAUDE.md). El único useEffect real es el de autoscroll, que no hace
 // setState.
 
-// "¿Tomás algún remedio?" se responde con chips; el resto, con widgets.
+// Remedios: lo primero es decir o escribir cuáles (barra de abajo); los chips
+// son la alternativa (buscarlos en la lista, ninguno, saltear).
 type PasoChips = "med";
-const OPCIONES_CHIPS: Record<PasoChips, readonly string[]> = { med: ["Sí", "No", "Saltear"] };
+const OPCIONES_CHIPS: Record<PasoChips, readonly string[]> = { med: ["Buscar en la lista", "Ninguno", "Saltear"] };
 
 type RemedioResumen = { titulo: string; tomas: string[] };
 
@@ -124,7 +125,12 @@ function armarPregunta(paso: PasoConversacion, quien: string | null): { textos: 
       };
     case "remedios":
       return {
-        textos: [q((n) => `¿${n} toma algún remedio?`, "¿Tomás algún remedio?")],
+        textos: [
+          q(
+            (n) => `¿Qué remedios toma ${n}? Escribilos o mantené apretado el micrófono y decilos.`,
+            "¿Qué remedios tomás? Escribilos o mantené apretado el micrófono y decilos."
+          ),
+        ],
         vista: { tipo: "chips", paso: "med" },
       };
   }
@@ -437,9 +443,8 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   }
 
   // ---- Remedios (persona o "vos") -------------------------------------------
-  // "Sí" -> el formulario de "Agregar medicamento" de la app, dentro de la
-  // charla (cada remedio se guarda al tocar Guardar) -> "¿Tomás otro?".
-
+  // Se escriben o dictan los nombres (o "Buscar en la lista") -> la tarjeta de
+  // remedios dentro de la charla, de a uno (cada uno se guarda al tocar Guardar).
 
   function empezarRemedios(texto?: string, nombres: RemedioDictado[] = []) {
     if (esPersona && !personaId) {
@@ -620,7 +625,7 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   function responderChip(paso: PasoChips, valor: string) {
     agregarBurbujaUsuario(valor);
     if (paso !== "med") return;
-    if (valor === "Sí") {
+    if (valor === "Buscar en la lista") {
       empezarRemedios();
     } else {
       actualizarEstado(clave, { remediosRespondido: true });
@@ -875,9 +880,9 @@ function placeholderDelPaso(vista: Vista): string | null {
     case "nacimiento":
       return "O escribila: 12/3/1950";
     case "chips":
-      return vista.paso === "med" ? "O decime cuáles: Losartán, Metformina" : null;
+      return vista.paso === "med" ? "Ej: Losartán 50 mg y Metformina" : null;
     case "med-form":
-      return "Decime otro remedio";
+      return "¿Otro? Escribilo o decilo";
     default:
       return null;
   }
