@@ -223,8 +223,8 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
     return `m-${idRef.current++}`;
   }
 
-  function agregarBurbujaUsuario(texto: string, audioSeg?: number) {
-    setMensajes((prev) => [...prev, { id: nuevoId(), from: "user", texto, audioSeg }]);
+  function agregarBurbujaUsuario(texto: string) {
+    setMensajes((prev) => [...prev, { id: nuevoId(), from: "user", texto }]);
   }
 
   function agregarBurbujaVita(texto: string) {
@@ -283,8 +283,8 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
 
   // El nombre se lee sin IA (instantáneo). Si junto al nombre vino la fecha o
   // la edad ("Elsa, 12/3/1950"), se usa; si no, se pide con la rueda.
-  function responderNombre(relacion: string, texto: string, audioSeg?: number) {
-    agregarBurbujaUsuario(texto, audioSeg);
+  function responderNombre(relacion: string, texto: string) {
+    agregarBurbujaUsuario(texto);
     const nombre = nombreEscrito(texto);
     if (!nombre) {
       decir(`¿Me escribís el nombre de ${articuloRelacion(relacion)}?`);
@@ -298,7 +298,7 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
       void decidirNacimiento(ctx, partes, edad, false);
       return;
     }
-    decir(`¿Cuándo nació ${nombre}? Elegí la fecha abajo o escribila. Si no la sabés, decime la edad.`);
+    decir(`¿Cuándo nació ${nombre}? Elegí la fecha abajo o escribila. Si no la sabés, escribí la edad.`);
     setVista({ tipo: "nacimiento", ctx, partes: PARTES_VACIAS, edad: null, motivo: "nada", insistio: false });
   }
 
@@ -371,8 +371,8 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
     avanzar("vos", [guardar ? "Anotado." : "Dale."]);
   }
 
-  async function responderNacimiento(v: Extract<Vista, { tipo: "nacimiento" }>, texto: string, audioSeg?: number) {
-    agregarBurbujaUsuario(texto, audioSeg);
+  async function responderNacimiento(v: Extract<Vista, { tipo: "nacimiento" }>, texto: string) {
+    agregarBurbujaUsuario(texto);
     setEscribiendo(true);
     const r = await leerNacimientoAction(texto).catch(() => null);
     setEscribiendo(false);
@@ -455,8 +455,8 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   // "Tomo Losartán de 50 y Metformina", escrito o dictado en la barra: la
   // tarjeta se abre con cada nombre ya puesto (sin IA). Si ya estaba abierta,
   // se suman a los que faltan.
-  function dictarRemedios(texto: string, audioSeg?: number) {
-    agregarBurbujaUsuario(texto, audioSeg);
+  function dictarRemedios(texto: string) {
+    agregarBurbujaUsuario(texto);
     const nombres = leerRemediosDictados(texto);
     if (nombres.length === 0) {
       decir("No te entendí el nombre. Escribilo o elegilo en la tarjeta.");
@@ -675,10 +675,10 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   // inerte ("Elegí una opción") cuando el paso se responde con chips/tarjetas.
   const placeholderCampo = escribiendo ? null : placeholderDelPaso(vista);
 
-  function enviarDesdeCampo(texto: string, audioSeg?: number) {
-    if (vista.tipo === "nombre") responderNombre(vista.relacion, texto, audioSeg);
-    else if (vista.tipo === "nacimiento") void responderNacimiento(vista, texto, audioSeg);
-    else if (vista.tipo === "med-form" || (vista.tipo === "chips" && vista.paso === "med")) dictarRemedios(texto, audioSeg);
+  function enviarDesdeCampo(texto: string) {
+    if (vista.tipo === "nombre") responderNombre(vista.relacion, texto);
+    else if (vista.tipo === "nacimiento") void responderNacimiento(vista, texto);
+    else if (vista.tipo === "med-form" || (vista.tipo === "chips" && vista.paso === "med")) dictarRemedios(texto);
   }
 
   return (
@@ -857,10 +857,10 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
 
       <div className="shrink-0 bg-card px-3.5 pb-[30px] pt-2.5">
         <CampoEntrada
-          // Remonta al cambiar de paso: limpia el texto escrito y corta cualquier dictado.
+          // Remonta al cambiar de paso: limpia el texto escrito.
           key={placeholderCampo ?? "inerte"}
           activo={placeholderCampo !== null}
-          onEnviar={(texto, audioSeg) => enviarDesdeCampo(texto, audioSeg)}
+          onEnviar={enviarDesdeCampo}
           placeholder={placeholderCampo ?? undefined}
         />
       </div>
@@ -875,9 +875,9 @@ function placeholderDelPaso(vista: Vista): string | null {
     case "nacimiento":
       return "O escribila: 12/3/1950";
     case "chips":
-      return vista.paso === "med" ? "O decime cuáles: Losartán, Metformina" : null;
+      return vista.paso === "med" ? "O escribí cuáles: Losartán, Metformina" : null;
     case "med-form":
-      return "Decime otro remedio";
+      return "Escribí otro remedio";
     default:
       return null;
   }

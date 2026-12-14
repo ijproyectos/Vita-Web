@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { VitaAvatar } from "@/components/vita/v-mark";
 import { VitaIcon } from "@/lib/vita-icons";
@@ -9,7 +9,6 @@ import { CLASES_COLOR } from "@/lib/familia/colores";
 import type { ColorPerfil } from "@/lib/familia/tipos";
 import { MINUTOS_VIGENCIA_CODIGO_ACCESO } from "@/lib/acceso-codigo/tipos";
 import { mensajeCodigoAcceso } from "@/lib/acceso-codigo/enlace";
-import { useGrabacionVoz } from "@/lib/voz/usar-grabacion-voz";
 
 // Piezas de UI compartidas por el onboarding conversacional nuevo
 // (/onboarding/conversar) — bocadillos de chat, chips, indicador de
@@ -20,11 +19,6 @@ export type Mensaje = {
   id: string;
   from: "vita" | "user";
   texto: string;
-  // Duración aproximada en segundos, solo si el mensaje vino por dictado —
-  // ver CampoEntrada. Se calcula client-side (Date.now() al iniciar menos
-  // Date.now() al recibir la transcripción), no viene de ningún metadato
-  // real del archivo de audio (que ya se descarta apenas se transcribe).
-  audioSeg?: number;
   // Tarjeta congelada: un widget (consentimiento, remedio, código, resumen) que
   // quedó en el historial como solo lectura, mostrando lo que se eligió. Si está,
   // se dibuja la tarjeta en vez de la burbuja (`texto` va vacío).
@@ -49,11 +43,6 @@ export function Burbuja({ m, conAvatar = true }: { m: Mensaje; conAvatar?: boole
     return (
       <div className={cn("flex justify-end", ANIM_ENTRADA)}>
         <div className="max-w-[78%] whitespace-pre-line rounded-[20px_20px_6px_20px] bg-primary px-[15px] py-[11px] text-[14.5px] font-medium leading-[1.45] text-primary-foreground shadow-bubble">
-          {typeof m.audioSeg === "number" && (
-            <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-primary-foreground/75">
-              Audio · 0:{String(Math.min(59, m.audioSeg)).padStart(2, "0")}
-            </div>
-          )}
           {m.texto}
         </div>
       </div>
@@ -168,89 +157,24 @@ export function EncabezadoConversar({
 }
 
 /**
- * Campo de entrada texto + dictado por voz, compartido por todos los pasos
- * de texto libre del flujo (nombre/edad, medicamentos). Reutiliza
- * useGrabacionVoz (lib/voz/usar-grabacion-voz.ts) tal cual — no se
- * reimplementa una segunda captura de audio. A diferencia del modo
- * manos-libres del chat con vita, acá es como WhatsApp: mantener presionado
- * el micrófono graba y soltarlo lo manda (un toque corto avisa "Mantené
- * presionado para hablar"). La transcripción se envía sola (no pasa por el input de texto),
- * mismo criterio visual que el mock ("AUDIO · 0:06" en la burbuja).
+ * Campo de texto de la charla (nombre, fecha de nacimiento, remedios). Sin
+ * micrófono: decisión del usuario 2026-12-14, en el onboarding todo se
+ * responde tocando las tarjetas o escribiendo; hablar con vita queda para el
+ * chat. Con `activo` en false la barra queda inerte ("Elegí una opción").
  */
 export function CampoEntrada({
   onEnviar,
   disabled,
   activo = true,
-  placeholder = "Escribí o mantené el micrófono",
+  placeholder = "Escribí acá",
 }: {
-  onEnviar: (texto: string, audioSeg?: number) => void;
+  onEnviar: (texto: string) => void;
   disabled?: boolean;
   // false = barra inerte "Elegí una opción" (V7: el paso actual se responde con chips).
   activo?: boolean;
   placeholder?: string;
 }) {
   const [texto, setTexto] = useState("");
-  const inicioGrabacionRef = useRef(0);
-  // El dedo sigue sobre el micrófono (se soltó antes de que arrancara = no grabar).
-  const apretadoRef = useRef(false);
-  // "Mantené presionado para hablar": se muestra un momento tras un toque corto.
-  const [ayuda, setAyuda] = useState(false);
-  const ayudaTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Como WhatsApp: mantener presionado el micrófono graba; al soltar se manda.
-  const { estado, iniciar, detener, terminar } = useGrabacionVoz({
-    manual: true,
-    onTranscripcion: (transcripto) => {
-      // new Date() en vez de Date.now(): ver CLAUDE.md (lint de pureza).
-      const duracionSeg = Math.max(1, Math.round((new Date().getTime() - inicioGrabacionRef.current) / 1000));
-      detener();
-      onEnviar(transcripto, duracionSeg);
-    },
-    onError: (mensaje) => {
-      toast.error(mensaje);
-      detener();
-    },
-  });
-
-  function mostrarAyuda() {
-    setAyuda(true);
-    if (ayudaTimer.current) clearTimeout(ayudaTimer.current);
-    ayudaTimer.current = setTimeout(() => setAyuda(false), 2200);
-  }
-
-  async function apretar() {
-    if (estado !== "inactivo") return;
-    apretadoRef.current = true;
-    setAyuda(false);
-    inicioGrabacionRef.current = new Date().getTime();
-    const resultado = await iniciar();
-    if (!resultado.ok) {
-      apretadoRef.current = false;
-      toast.error(
-        resultado.motivo === "permiso-denegado"
-          ? "Necesitamos acceso al micrófono para dictar."
-          : "Tu navegador no soporta dictado por voz."
-      );
-      return;
-    }
-    // Lo soltó mientras se abría el micrófono (o mientras pedía permiso).
-    if (!apretadoRef.current) {
-      detener();
-      mostrarAyuda();
-    }
-  }
-
-  function soltar() {
-    if (!apretadoRef.current) return;
-    apretadoRef.current = false;
-    // Toque corto: no es un dictado, es que no sabía que hay que mantener.
-    if (new Date().getTime() - inicioGrabacionRef.current < 500) {
-      detener();
-      mostrarAyuda();
-      return;
-    }
-    terminar();
-  }
 
   function enviarTexto() {
     const limpio = texto.trim();
@@ -259,83 +183,37 @@ export function CampoEntrada({
     onEnviar(limpio);
   }
 
-  const grabando = estado === "grabando" || estado === "escuchando";
-  const procesando = estado === "procesando";
   const habilitado = activo && !disabled;
   const puedeEnviar = habilitado && texto.trim() !== "";
 
   return (
-    <div className="relative">
-      {ayuda && (
-        <div role="status" className="absolute -top-11 right-0 rounded-full bg-ink px-3.5 py-2 text-[12.5px] font-bold text-background shadow-card">
-          Mantené presionado para hablar
-        </div>
+    <div
+      className={cn(
+        "flex items-center gap-2 rounded-full bg-canvas py-[5px] pl-[18px] pr-[5px] transition-shadow",
+        habilitado && "shadow-[0_0_0_2px_var(--primary)]"
       )}
-      <div
+    >
+      <input
+        value={texto}
+        onChange={(e) => setTexto(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && enviarTexto()}
+        disabled={!habilitado}
+        aria-label={activo ? placeholder : "Elegí una opción"}
+        placeholder={!activo ? "Elegí una opción" : placeholder}
+        className="min-w-0 flex-1 bg-transparent py-2.5 text-[15px] font-medium outline-none placeholder:text-subtle disabled:opacity-100"
+      />
+      <button
+        type="button"
+        onClick={enviarTexto}
+        disabled={!puedeEnviar}
+        aria-label="Enviar"
         className={cn(
-          "flex items-center gap-2 rounded-full py-[5px] pl-[18px] pr-[5px] transition-shadow",
-          grabando || procesando ? "bg-chip-teal-bg" : "bg-canvas",
-          habilitado && "shadow-[0_0_0_2px_var(--primary)]"
+          "flex size-11 shrink-0 items-center justify-center rounded-full text-primary-foreground transition-colors",
+          puedeEnviar ? "bg-primary" : "bg-deshabilitado"
         )}
       >
-        {grabando || procesando ? (
-          <div role="status" aria-live="polite" className="flex min-w-0 flex-1 items-center gap-2.5 py-2.5">
-            {procesando ? (
-              <span aria-hidden className="size-4 shrink-0 animate-spin rounded-full border-2 border-primary/25 border-t-primary motion-reduce:animate-none" />
-            ) : (
-              <span aria-hidden className="size-2.5 shrink-0 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
-            )}
-            <span className="truncate text-[14.5px] font-extrabold text-teal-deep">
-              {procesando ? "Escribiendo lo que dijiste…" : "Te escucho… soltá para enviar"}
-            </span>
-          </div>
-        ) : (
-          <input
-            value={texto}
-            onChange={(e) => setTexto(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && enviarTexto()}
-            disabled={!habilitado}
-            aria-label={activo ? placeholder : "Elegí una opción"}
-            placeholder={!activo ? "Elegí una opción" : placeholder}
-            className="min-w-0 flex-1 bg-transparent py-2.5 text-[15px] font-medium outline-none placeholder:text-subtle disabled:opacity-100"
-          />
-        )}
-        {habilitado && !texto.trim() && !procesando && (
-          <button
-            type="button"
-            aria-label="Mantené presionado para hablar"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              void apretar();
-            }}
-            onPointerUp={soltar}
-            onPointerCancel={soltar}
-            onPointerLeave={soltar}
-            onContextMenu={(e) => e.preventDefault()}
-            style={{ touchAction: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
-            className={cn(
-              "flex size-11 shrink-0 select-none items-center justify-center rounded-full transition-transform",
-              grabando ? "scale-110 bg-primary text-primary-foreground" : "bg-chip-teal-bg text-primary"
-            )}
-          >
-            <VitaIcon name="mic" size={18} />
-          </button>
-        )}
-        {!grabando && !procesando && (
-          <button
-            type="button"
-            onClick={enviarTexto}
-            disabled={!puedeEnviar}
-            aria-label="Enviar"
-            className={cn(
-              "flex size-11 shrink-0 items-center justify-center rounded-full text-primary-foreground transition-colors",
-              puedeEnviar ? "bg-primary" : "bg-deshabilitado"
-            )}
-          >
-            <VitaIcon name="send" size={18} />
-          </button>
-        )}
-      </div>
+        <VitaIcon name="send" size={18} />
+      </button>
     </div>
   );
 }
