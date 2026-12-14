@@ -1,9 +1,9 @@
-// Pantalla de carga al abrir la app: "vita." aparece letra por letra y entra
-// vita saludando.
+// Pantalla de carga al abrir la app: "vita." aparece letra por letra (después
+// las letras hacen una ola y el punto ámbar late) y entra vita saludando.
 //
-// vita es el personaje 3D de la app grabado cuadro por cuadro
-// (public/vita/saludo.webp, generado con scripts/grabar-saludo.mjs): una
-// imagen animada de ~140 KB en vez de cargar three.js (~140 KB gzip + armar
+// vita es el personaje 3D de la app grabado cuadro por cuadro en un ciclo de
+// saludo de 1,6 s (public/vita/saludo.webp, generado con
+// scripts/grabar-saludo.mjs): una imagen animada de ~150 KB en vez de cargar three.js (~140 KB gzip + armar
 // la escena). Con reducir movimiento se muestra quieta (saludo-quieto.webp)
 // y no se anima nada. Las animaciones viven en globals.css (`.splash-*`).
 //
@@ -42,11 +42,11 @@ export function SplashVita() {
         style={{ letterSpacing: "-0.06em" }}
       >
         {LETRAS.map((l, n) => (
-          <span key={n} className="splash-letra" style={{ animationDelay: `${150 + n * 90}ms` }}>
+          <span key={n} className="splash-letra" style={{ animationDelay: `${150 + n * 90}ms, ${1100 + n * 110}ms` }}>
             {l}
           </span>
         ))}
-        <span className="splash-letra text-amber" style={{ animationDelay: `${150 + LETRAS.length * 90}ms` }}>
+        <span className="splash-letra splash-latido text-amber" style={{ animationDelay: `${150 + LETRAS.length * 90}ms, 1100ms` }}>
           .
         </span>
       </div>

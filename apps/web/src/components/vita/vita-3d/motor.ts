@@ -62,7 +62,12 @@ export interface OpcionesInstancia {
   reducirMovimiento: boolean;
   intencion: Intencion;
   onListo: () => void;
+  /** Solo para grabar el splash (scripts/grabar-saludo.mjs): saluda sin parar en
+   * un ciclo exacto de PERIODO_SALUDO_MS, para que la animación cierre sin cortes. */
+  saludoContinuo?: boolean;
 }
+
+export const PERIODO_SALUDO_MS = 1600;
 
 export interface Instancia {
   setIntencion: (i: Intencion) => void;
@@ -624,6 +629,22 @@ function paso(i: Interno, now: number, dt: number) {
     acc.sx = acc.sz = 1 - 0.006 * s;
     acc.sy = 1 + 0.014 * s;
   }
+  if (op.saludoContinuo) {
+    // Todo periódico en PERIODO_SALUDO_MS: brazo derecho arriba saludando dos
+    // veces por ciclo, el otro abajo, cuerpo que se mece hacia el saludo.
+    const f = ((now % PERIODO_SALUDO_MS) / PERIODO_SALUDO_MS) * Math.PI * 2;
+    acc.px = 0;
+    acc.py = (1 - Math.cos(f * 2)) * 0.012;
+    acc.rx = 0;
+    acc.rz = -0.05 + Math.sin(f * 2) * 0.035;
+    acc.sx = acc.sz = 1 - Math.sin(f * 2) * 0.008;
+    acc.sy = 1 + Math.sin(f * 2) * 0.016;
+    acc.sprout = Math.sin(f * 2 + 0.8) * 0.22;
+    acc.emis = 0.3;
+    acc.brazoFx = 0;
+    acc.brazoL = 0.45 + Math.sin(f * 2) * 0.06;
+    acc.brazoR = 2.35 + Math.sin(f * 2) * 0.35;
+  }
   rig.pose.position.set(acc.px, acc.py, 0);
   rig.pose.rotation.set(acc.rx, 0, acc.rz);
   rig.pose.scale.set(acc.sx, acc.sy, acc.sz);
@@ -705,6 +726,8 @@ function paso(i: Interno, now: number, dt: number) {
   // Aplaste (resorte), saltito de entrada y saludo.
   rig.root.scale.set(1, 1, 1);
   rig.root.position.y = 0;
+  // Grabación del splash: más chico para que el brazo no salga del cuadro.
+  if (op.saludoContinuo) rig.root.scale.setScalar(0.84);
   if (interactivo) {
     spring(i.sq, 0, 220, 11, dt);
     const s = MathUtils.clamp(i.sq.v, -0.25, 0.25);
@@ -770,7 +793,7 @@ export function crearInstancia(op: OpcionesInstancia): Instancia | null {
   if (!ctx) return null;
 
   const rig = crearRig(c);
-  const tramo = op.interactivo ? 1000 / 60 : 100;
+  const tramo = op.interactivo || op.saludoContinuo ? 1000 / 60 : 100;
   const i: Interno = {
     op,
     rig,

@@ -16,7 +16,9 @@ mkdirSync(salida, { recursive: true });
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const URL_PAGINA = process.env.URL_GRABAR ?? "http://localhost:3000/dev/grabar-vita";
 const FPS = 30;
-const SEGUNDOS = Number(process.env.SEGUNDOS ?? 3.2);
+// Un ciclo exacto del saludo (PERIODO_SALUDO_MS en vita-3d/motor.ts), después
+// de un ciclo de calentamiento para que la cara ya esté contenta.
+const PERIODO_MS = 1600;
 
 const chrome = spawn(CHROME, [
   "--headless=new",
@@ -79,7 +81,9 @@ for (let k = 0; k < 60; k++) {
   if (await evaluar("!!document.querySelector('canvas') && document.querySelector('canvas').width > 0 && window.__q.length > 0")) break;
 }
 
-const total = Math.round(SEGUNDOS * FPS);
+const total = Math.round((PERIODO_MS / 1000) * FPS);
+// Calentamiento: hasta el próximo múltiplo del período, más uno entero.
+await evaluar(`(() => { const hasta = (Math.floor(window.__t / ${PERIODO_MS}) + 2) * ${PERIODO_MS} - ${1000 / FPS}; while (window.__t + ${1000 / FPS} <= hasta) window.__paso(${1000 / FPS}); window.__paso(hasta - window.__t); })()`);
 for (let f = 0; f < total; f++) {
   const url = await evaluar(`(() => { window.__paso(${1000 / FPS}); return document.querySelector('canvas').toDataURL('image/png'); })()`);
   writeFileSync(join(salida, `f${String(f).padStart(3, "0")}.png`), Buffer.from(url.split(",")[1], "base64"));
@@ -87,20 +91,18 @@ for (let f = 0; f < total; f++) {
 ws.close();
 chrome.kill();
 
-// Del saltito de entrada al final del saludo, a 15 cuadros por segundo, con
-// una pausa en el último cuadro antes de repetir.
+// Todos los cuadros del ciclo, a 30 por segundo y en loop.
 const sharp = createRequire(import.meta.url)("sharp");
-const LADO = 300;
+const LADO = 280;
 const cuadro = (n) => join(salida, `f${String(n).padStart(3, "0")}.png`);
 const elegidos = [];
-for (let n = 12; n <= 62; n += 2) elegidos.push(cuadro(n));
+for (let n = 0; n < total; n++) elegidos.push(cuadro(n));
 const bufs = await Promise.all(elegidos.map((f) => sharp(f).resize(LADO, LADO).png().toBuffer()));
-const delay = bufs.map(() => 67);
-delay[delay.length - 1] = 900;
+const delay = bufs.map(() => Math.round(1000 / FPS));
 const publico = new URL("../public/vita/", import.meta.url).pathname;
 mkdirSync(publico, { recursive: true });
 await sharp(bufs, { join: { animated: true } })
-  .webp({ quality: 65, alphaQuality: 80, effort: 6, loop: 0, delay })
+  .webp({ quality: 58, alphaQuality: 70, effort: 6, loop: 0, delay })
   .toFile(join(publico, "saludo.webp"));
-await sharp(bufs[bufs.length - 1]).webp({ quality: 75, alphaQuality: 80 }).toFile(join(publico, "saludo-quieto.webp"));
+await sharp(bufs[0]).webp({ quality: 75, alphaQuality: 80 }).toFile(join(publico, "saludo-quieto.webp"));
 console.log(`listo: ${bufs.length} cuadros -> public/vita/saludo.webp`);
