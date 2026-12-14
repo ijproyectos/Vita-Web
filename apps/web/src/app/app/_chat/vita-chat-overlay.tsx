@@ -186,6 +186,9 @@ export function VitaChatOverlay({
     onError: (mensaje) => {
       toast.error(mensaje);
       detenerVoz();
+      // No se pudo transcribir: el próximo mensaje escrito no se lee en voz alta.
+      modoVozRef.current = false;
+      setModoVoz(false);
     },
   });
 
@@ -196,9 +199,12 @@ export function VitaChatOverlay({
   // frenar la voz acá, en el handler del botón, cubre el 100% de los
   // casos sin necesitar un efecto que reaccione a `abierto`.
   function cerrarChat() {
-    if (modoVoz) {
+    // Corta también una grabación en curso (Escape con el dedo en el micrófono).
+    apretadoRef.current = false;
+    if (modoVoz || estadoVoz !== "inactivo") {
       detenerVoz();
       cortarHabla();
+      modoVozRef.current = false;
       setModoVoz(false);
       setHablando(false);
     }
@@ -244,7 +250,8 @@ export function VitaChatOverlay({
   // Como WhatsApp: mantener presionado el micrófono graba; al soltar se manda
   // y vita contesta en voz alta. Un toque corto muestra cómo se usa.
   async function apretarMic() {
-    if (silenciada || estadoVoz !== "inactivo") return;
+    // Mientras vita contesta no se graba: el mensaje se perdería (enviar() lo ignora).
+    if (silenciada || enviando || estadoVoz !== "inactivo") return;
     // Tiene que ser lo primero, todavía dentro del gesto sincrónico — después
     // todo es async (getUserMedia) y en Safari/iOS ya sería tarde.
     desbloquearVoz();
@@ -853,7 +860,7 @@ export function VitaChatOverlay({
                 onPointerLeave={soltarMic}
                 onContextMenu={(e) => e.preventDefault()}
                 style={{ touchAction: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
-                disabled={silenciada || agotado}
+                disabled={silenciada || agotado || enviando}
                 aria-label={silenciada ? "vita está silenciada" : "Mantené presionado para hablar"}
                 title={silenciada ? "vita está silenciada" : "Mantené presionado para hablar"}
                 className={
