@@ -73,10 +73,9 @@ import { horasDeRemedio, remediosVisibles } from "./medicamento-guiado";
 // y para la persona a cargo (en tercera persona): ambas son perfiles reales.
 const ESPECIALIDADES = ["Clínico", "Cardiólogo", "Traumatólogo", "Oculista", "Otro"] as const;
 
-type PasoChips = "med" | "med-otro" | "turno" | "turno-otro" | "turno-spec" | "meas";
+type PasoChips = "med" | "turno" | "turno-otro" | "turno-spec" | "meas";
 const OPCIONES_CHIPS: Record<PasoChips, readonly string[]> = {
   med: ["Sí", "No", "Saltear"],
-  "med-otro": ["Sí", "Listo"],
   turno: ["Sí", "No", "Saltear"],
   "turno-otro": ["Sí", "No"],
   "turno-spec": ESPECIALIDADES,
@@ -491,17 +490,20 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
     setVista({ tipo: "med-form", n: formMed.current });
   }
 
+  // Cada remedio se guarda dentro de la tarjeta; la charla solo lleva la cuenta.
   function remedioGuardado({ titulo, horas }: RemedioGuardado) {
-    agregarBurbujaUsuario(`${titulo} · ${horas.join(", ")}`);
     remediosRonda.current += 1;
     setHayAvance(true);
     setResumen((r) => ({ ...r, meds: [...r.meds, { titulo, tomas: horas }] }));
-    decir(q((n) => `Anotado. ¿${n} toma otro?`, "Anotado. ¿Tomás otro?"));
-    setVista({ tipo: "chips", paso: "med-otro" });
+  }
+
+  function remediosListos(guardados: RemedioGuardado[]) {
+    agregarBurbujaUsuario(guardados.map((g) => g.titulo).join(" · "));
+    terminarRemedios();
   }
 
   function cancelarRemedio() {
-    agregarBurbujaUsuario(remediosRonda.current > 0 ? "No, listo" : "Mejor después");
+    agregarBurbujaUsuario("Ahora no");
     terminarRemedios();
   }
 
@@ -645,10 +647,6 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
           actualizarEstado(clave, { remediosRespondido: true });
           avanzar(clave, [valor === "Saltear" ? "Perfecto." : "Buenísimo."]);
         }
-        break;
-      case "med-otro":
-        if (valor === "Sí") empezarRemedios("Cargá el otro acá abajo.");
-        else terminarRemedios();
         break;
       case "turno":
         if (valor === "Sí") {
@@ -929,6 +927,7 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
               etiquetaGuardar={esPersona && nombrePersona ? `Guardar remedio de ${nombrePersona}` : "Guardar remedio"}
               personaId={esPersona ? personaId ?? undefined : undefined}
               onGuardado={remedioGuardado}
+              onListo={remediosListos}
               onCancelar={cancelarRemedio}
             />
           </div>

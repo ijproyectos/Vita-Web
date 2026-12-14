@@ -538,9 +538,6 @@
   display: none;
 }
 /* Ya se vio en esta sesión: solo aparece si la carga tarda más de 400 ms. */
-.splash-repite .splash-capa:not(.splash-saliendo) {
-  animation: splash-aparecer 220ms ease-out 400ms both;
-}
 /* Entrada y después una ola en loop, al ritmo del saludo de vita (1,6 s). */
 .splash-letra {
   display: inline-block;
@@ -557,14 +554,6 @@
   background: var(--amber);
   opacity: 0;
   animation: splash-destello 1.6s ease-in-out infinite;
-}
-@keyframes splash-aparecer {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 @keyframes splash-letra {
   from {
@@ -614,7 +603,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .splash-repite .splash-capa:not(.splash-saliendo),
   .splash-letra,
   .splash-vita {
     animation: none;

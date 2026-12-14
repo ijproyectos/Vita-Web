@@ -8,8 +8,8 @@ import { SplashVita } from "./splash-vita";
 // corta cuando llega la pantalla:
 // - La primera vez en la sesión dura como mínimo una vuelta completa
 //   (MINIMO_MS: letras, entrada de vita y un saludo) y sigue si los datos tardan.
-// - Las siguientes cargas completas (recargar, volver del login con Google)
-//   solo aparecen si tardan (ver `.splash-repite` en globals.css).
+// - Solo al ENTRAR: una vez por sesión (pestaña). Volver al login, cerrar
+//   sesión, recargar o volver del login con Google ya no lo muestran.
 // - Se va cuando ya no queda la marca `[data-splash-espera]` de app/loading.tsx
 //   (llegó la pantalla), con un desvanecido.
 // Qué rutas lo muestran y si ya se vio lo decide SCRIPT_SPLASH antes del primer
@@ -18,7 +18,7 @@ const MINIMO_MS = 2100;
 const SALIDA_MS = 320;
 export const CLAVE_SPLASH = "vita_splash_visto";
 
-export const SCRIPT_SPLASH = `try{var d=document.documentElement;if(!/^\\/(app|login|onboarding)(\\/|$)/.test(location.pathname))d.classList.add("sin-splash");else if(sessionStorage.getItem("${CLAVE_SPLASH}"))d.classList.add("splash-repite")}catch(e){}`;
+export const SCRIPT_SPLASH = `try{var d=document.documentElement;if(!/^\\/(app|login|onboarding)(\\/|$)/.test(location.pathname))d.classList.add("sin-splash");else if(sessionStorage.getItem("${CLAVE_SPLASH}"))d.classList.add("sin-splash")}catch(e){}`;
 
 type Fase = "visible" | "saliendo" | "fuera";
 
@@ -31,9 +31,8 @@ export function SplashInicio() {
       const t = setTimeout(() => setFase("fuera"), 0);
       return () => clearTimeout(t);
     }
-    const repite = raiz.classList.contains("splash-repite");
     // performance.now() cuenta desde que empezó la carga de la página.
-    const minimo = repite ? 0 : MINIMO_MS;
+    const minimo = MINIMO_MS;
     let salida: ReturnType<typeof setTimeout> | undefined;
     const intervalo = setInterval(() => {
       if (performance.now() < minimo || document.querySelector("[data-splash-espera]")) return;

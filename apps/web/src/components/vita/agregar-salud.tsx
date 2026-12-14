@@ -24,6 +24,7 @@ export function FormAgregarSalud({
   onSugerencia,
   deshabilitado,
   compacto = false,
+  seleccionadas,
 }: {
   tipo: TipoSalud;
   valor: string;
@@ -34,6 +35,8 @@ export function FormAgregarSalud({
   deshabilitado?: boolean;
   /** Versión chica para la charla del onboarding. */
   compacto?: boolean;
+  /** Charla: los ejemplos se marcan en su lugar (✓) en vez de salir de la lista. */
+  seleccionadas?: string[];
 }) {
   const esCond = tipo === "cond";
   return (
@@ -63,16 +66,26 @@ export function FormAgregarSalud({
       </form>
       {sugeridas.length > 0 && (
         <div className={cn("flex flex-wrap", compacto ? "mt-2.5 gap-1.5" : "mt-[13px] gap-[7px]")}>
-          {sugeridas.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => onSugerencia(s)}
-              className={cn("rounded-lg border border-foreground/[0.12] bg-card font-semibold text-foreground/80 hover:border-foreground/30", compacto ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[13px]")}
-            >
-              + {s}
-            </button>
-          ))}
+          {sugeridas.map((s) => {
+            const marcada = seleccionadas?.includes(s) ?? false;
+            return (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={seleccionadas ? marcada : undefined}
+                onClick={() => onSugerencia(s)}
+                className={cn(
+                  "rounded-lg border font-semibold transition-colors",
+                  compacto ? "px-2 py-1 text-[12px]" : "px-2.5 py-1.5 text-[13px]",
+                  marcada
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-foreground/[0.12] bg-card text-foreground/80 hover:border-foreground/30"
+                )}
+              >
+                {marcada ? "✓" : "+"} {s}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -95,43 +108,41 @@ export function AgregarSaludCharla({
   onNinguna: () => void;
   onSaltear: () => void;
 }) {
-  const [items, setItems] = useState<string[]>([]);
+  // Todo pasa dentro de la tarjeta: tocar un ejemplo lo marca (✓) en su lugar y
+  // lo escrito se suma al final de la misma lista, ya marcado.
+  const [marcadas, setMarcadas] = useState<string[]>([]);
+  const [propias, setPropias] = useState<string[]>([]);
   const [valor, setValor] = useState("");
-  const presentes = new Set(items.map((i) => i.toLowerCase()));
-  const sugeridas = SUGERENCIAS_SALUD[tipo].filter((s) => !presentes.has(s.toLowerCase()));
+  const todas = [...SUGERENCIAS_SALUD[tipo], ...propias];
+  const existe = (t: string) => todas.find((x) => x.toLowerCase() === t.toLowerCase());
+
+  function alternar(item: string) {
+    setMarcadas((prev) => (prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]));
+  }
 
   function sumar(texto: string) {
     const t = texto.trim().slice(0, 80);
-    if (!t || presentes.has(t.toLowerCase())) return;
-    setItems((prev) => [...prev, t]);
+    if (!t) return;
+    const ya = existe(t);
+    if (ya) {
+      if (!marcadas.includes(ya)) alternar(ya);
+      return;
+    }
+    setPropias((prev) => [...prev, t]);
+    setMarcadas((prev) => [...prev, t]);
   }
 
   function listo() {
     const pendiente = valor.trim();
-    const todos = pendiente && !presentes.has(pendiente.toLowerCase()) ? [...items, pendiente] : items;
+    const extra = pendiente && !existe(pendiente) ? [pendiente] : [];
+    const ya = pendiente ? existe(pendiente) : undefined;
+    const todos = [...marcadas, ...(ya && !marcadas.includes(ya) ? [ya] : []), ...extra];
     if (todos.length > 0) onListo(todos);
   }
 
-  const hayAlgo = items.length > 0 || valor.trim().length > 0;
+  const hayAlgo = marcadas.length > 0 || valor.trim().length > 0;
   return (
     <div className="flex flex-col gap-2.5">
-      {items.length > 0 && (
-        <ul className="flex flex-wrap gap-[7px]" aria-label={tipo === "cond" ? "Condiciones agregadas" : "Alergias agregadas"}>
-          {items.map((i) => (
-            <li key={i} className="flex items-center gap-1 rounded-full bg-primary py-1 pl-3 pr-1 text-[12.5px] font-bold text-primary-foreground">
-              {i}
-              <button
-                type="button"
-                aria-label={`Quitar ${i}`}
-                onClick={() => setItems((prev) => prev.filter((x) => x !== i))}
-                className="flex size-6 items-center justify-center rounded-full text-primary-foreground/80 hover:bg-primary-foreground/15"
-              >
-                ×
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
       <FormAgregarSalud
         tipo={tipo}
         valor={valor}
@@ -140,8 +151,9 @@ export function AgregarSaludCharla({
           sumar(valor);
           setValor("");
         }}
-        sugeridas={sugeridas}
-        onSugerencia={sumar}
+        sugeridas={todas}
+        seleccionadas={marcadas}
+        onSugerencia={alternar}
         compacto
       />
       <div className="flex flex-wrap gap-1.5">

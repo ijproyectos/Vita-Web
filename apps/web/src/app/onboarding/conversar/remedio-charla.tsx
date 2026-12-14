@@ -3,11 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { CampoMedicamento } from "@/components/vita/campo-medicamento";
 import { SelectForma } from "@/components/vita/campos-medicamento";
-import { ChipsMomento, PasoHora } from "@/components/vita/hora-momento";
 import { VitaIcon } from "@/lib/vita-icons";
 import { cn } from "@/lib/utils";
 import { separarDosis } from "@/lib/inventario/tipos";
-import { momentoDelDia } from "@/lib/rutina/momento";
+import { horaParaMomento, momentoDelDia, moverHora } from "@/lib/rutina/momento";
 import { MOMENTOS_SELECTOR } from "@/lib/medicamentos/comidas";
 import { CONFIG_FORMA, frecuenciaDeTomas, type FormaMedicamento } from "@/lib/medicamentos/forma";
 import { alternarDia, resumenCuando, CUANDO_INICIAL, DIAS_CUANDO, fechaFinDe, fechaHoyAR, OPCIONES_HASTA, type CuandoForm } from "@/lib/medicamentos/cuando";
@@ -26,16 +25,95 @@ const CLASE_CAMPO =
 
 export type RemedioGuardado = { titulo: string; horas: string[] };
 
-export function TarjetaRemedioCharla({
-  accion,
-  personaId,
-  etiquetaGuardar,
-  onGuardado,
-  onCancelar,
-}: {
+type PropsCharla = {
   accion: (prev: EstadoAccion, fd: FormData) => Promise<EstadoAccion>;
   personaId?: string;
   etiquetaGuardar: string;
+};
+
+/**
+ * La tarjeta entera: los remedios ya guardados (✓) arriba y el formulario
+ * abajo. Al guardar uno, queda en la lista y la tarjeta ofrece "Agregar otro" o
+ * "Listo" ahí mismo (no se manda nada a la charla hasta "Listo").
+ */
+export function TarjetaRemedioCharla({
+  onGuardado,
+  onListo,
+  onCancelar,
+  ...props
+}: PropsCharla & {
+  onGuardado: (r: RemedioGuardado) => void;
+  onListo: (guardados: RemedioGuardado[]) => void;
+  /** "Ahora no" antes de guardar ninguno. */
+  onCancelar: () => void;
+}) {
+  const [guardados, setGuardados] = useState<RemedioGuardado[]>([]);
+  const [abierto, setAbierto] = useState(true);
+  const [n, setN] = useState(0);
+  const hay = guardados.length > 0;
+
+  return (
+    <div className="flex flex-col gap-3 rounded-[18px] bg-card p-3.5 shadow-card">
+      {hay && (
+        <ul className="flex flex-col gap-1.5" aria-label="Remedios guardados">
+          {guardados.map((g, i) => (
+            <li key={i} className="flex items-center gap-2 rounded-[12px] bg-persona-1-tint px-3 py-2">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                <VitaIcon name="check" size={11} strokeWidth={3} />
+              </span>
+              <span className="min-w-0 flex-1 truncate text-[13px] font-bold">{g.titulo}</span>
+              <span className="shrink-0 text-[12px] font-semibold tabular-nums text-subtle">{g.horas.join(" · ")}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {abierto ? (
+        <FormRemedio
+          key={n}
+          {...props}
+          etiquetaCancelar={hay ? "Cancelar" : "Ahora no"}
+          onCancelar={() => (hay ? setAbierto(false) : onCancelar())}
+          onGuardado={(r) => {
+            setGuardados((prev) => [...prev, r]);
+            setAbierto(false);
+            onGuardado(r);
+          }}
+        />
+      ) : (
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setN((x) => x + 1);
+              setAbierto(true);
+            }}
+            className="flex h-10 flex-1 items-center justify-center gap-1 rounded-full border border-dashed border-primary/45 text-[13px] font-extrabold text-teal-deep"
+          >
+            <VitaIcon name="plus" size={12} strokeWidth={2.8} />
+            Agregar otro
+          </button>
+          <button
+            type="button"
+            onClick={() => onListo(guardados)}
+            className="h-10 flex-1 rounded-full bg-primary text-[13.5px] font-extrabold text-primary-foreground shadow-cta-sm"
+          >
+            Listo
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FormRemedio({
+  accion,
+  personaId,
+  etiquetaGuardar,
+  etiquetaCancelar,
+  onGuardado,
+  onCancelar,
+}: PropsCharla & {
+  etiquetaCancelar: string;
   onGuardado: (r: RemedioGuardado) => void;
   onCancelar: () => void;
 }) {
@@ -104,7 +182,7 @@ export function TarjetaRemedioCharla({
   }
 
   return (
-    <div ref={raiz} className="flex flex-col gap-3 rounded-[18px] bg-card p-3.5 shadow-card">
+    <div ref={raiz} className="flex flex-col gap-3">
       <div>
         <Etiqueta>Remedio</Etiqueta>
         <CampoMedicamento
@@ -165,11 +243,28 @@ export function TarjetaRemedioCharla({
             </button>
           )}
         </div>
-        <div className="mt-2.5">
-          <ChipsMomento momento={momentoDelDia(hora)} onElegir={(_, sugerida) => cambiarHora(sugerida)} compacto />
+        <div className="mt-2 flex gap-1">
+          {MOMENTOS_SELECTOR.map((m) => (
+            <Chip
+              key={m.momento}
+              activo={momentoDelDia(hora) === m.momento}
+              onClick={() => cambiarHora(horaParaMomento(hora, m.momento, m.hora))}
+              className="flex-1 px-0"
+            >
+              {m.etiqueta}
+            </Chip>
+          ))}
         </div>
-        <div className="mt-2">
-          <PasoHora hora={hora} onCambio={cambiarHora} compacto />
+        <div className="mt-1.5 flex h-9 items-center rounded-full bg-secondary">
+          <button type="button" onClick={() => cambiarHora(moverHora(hora, -30))} aria-label="30 minutos menos" className="h-9 w-11 text-[20px] font-bold text-slate-brand">
+            −
+          </button>
+          <span aria-live="polite" className="flex-1 text-center font-heading text-[18px] font-extrabold tabular-nums tracking-[-0.02em]">
+            {hora}
+          </span>
+          <button type="button" onClick={() => cambiarHora(moverHora(hora, 30))} aria-label="30 minutos más" className="h-9 w-11 text-[20px] font-bold text-slate-brand">
+            +
+          </button>
         </div>
         <p className={cn("mt-1.5 px-1 text-[11.5px] font-semibold", repetidas ? "text-destructive" : "text-subtle")} aria-live="polite">
           {repetidas ? "Hay dos a la misma hora" : textoVeces(horas.length)}
@@ -229,7 +324,7 @@ export function TarjetaRemedioCharla({
 
       <div className="flex items-center gap-2">
         <button type="button" onClick={onCancelar} className="h-10 rounded-full px-3.5 text-[13px] font-bold text-slate-brand">
-          Cancelar
+          {etiquetaCancelar}
         </button>
         <button
           type="button"
