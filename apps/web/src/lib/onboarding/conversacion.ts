@@ -113,9 +113,8 @@ export function estadoDesdePerfil(
   return estado;
 }
 
-// --- Cantidad de remedios -----------------------------------------------------
+// --- Nombres de remedios -----------------------------------------------------
 
-const NUMEROS: Record<string, number> = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10 };
 export const MAXIMO_REMEDIOS_POR_CHARLA = 12;
 
 function capitalizar(texto: string): string {
@@ -135,22 +134,6 @@ export function separarNombresRemedios(texto: string): string[] {
     nombres.push(nombre);
   }
   return nombres.slice(0, MAXIMO_REMEDIOS_POR_CHARLA);
-}
-
-export type LecturaCantidad = { tipo: "cantidad"; total: number } | { tipo: "lista"; nombres: string[] } | { tipo: "ilegible" };
-
-/** Respuesta a "¿Cuántos remedios toma?": un número ("3", "dos") o directamente la lista de nombres. */
-export function leerCantidadRemedios(texto: string): LecturaCantidad {
-  const t = texto.trim().toLowerCase().replace(/[.!¡¿?]/g, "");
-  if (!t) return { tipo: "ilegible" };
-  const numero = t.match(/^(\d{1,2})(?:\s+(?:remedios?|medicamentos?|pastillas?))?$/) ?? t.match(/^(un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)(?:\s+(?:remedios?|medicamentos?))?$/);
-  if (numero) {
-    const total = /^\d/.test(numero[1]) ? Number(numero[1]) : NUMEROS[numero[1]];
-    return total >= 1 && total <= MAXIMO_REMEDIOS_POR_CHARLA ? { tipo: "cantidad", total } : { tipo: "ilegible" };
-  }
-  if (/\d/.test(t)) return { tipo: "ilegible" };
-  const nombres = separarNombresRemedios(texto);
-  return nombres.length > 0 ? { tipo: "lista", nombres } : { tipo: "ilegible" };
 }
 
 // --- Remedios dictados -------------------------------------------------------

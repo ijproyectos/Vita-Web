@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   estadoDesdePerfil,
   estadoVacio,
-  leerCantidadRemedios,
   mezclarEstado,
   proximoPaso,
   separarNombresRemedios,
@@ -68,13 +67,6 @@ describe("remedios", () => {
   it("separa una lista", () => {
     expect(separarNombresRemedios("losartán, metformina y aspirina")).toEqual(["Losartán", "Metformina", "Aspirina"]);
     expect(separarNombresRemedios("Losartán, losartán")).toEqual(["Losartán"]);
-  });
-  it("lee cantidades o listas", () => {
-    expect(leerCantidadRemedios("3")).toEqual({ tipo: "cantidad", total: 3 });
-    expect(leerCantidadRemedios("dos")).toEqual({ tipo: "cantidad", total: 2 });
-    expect(leerCantidadRemedios("Losartán y Metformina")).toEqual({ tipo: "lista", nombres: ["Losartán", "Metformina"] });
-    expect(leerCantidadRemedios("0")).toEqual({ tipo: "ilegible" });
-    expect(leerCantidadRemedios("")).toEqual({ tipo: "ilegible" });
   });
 });
 
