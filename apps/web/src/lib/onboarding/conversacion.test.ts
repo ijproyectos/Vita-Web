@@ -25,8 +25,9 @@ describe("proximoPaso / mezclarEstado", () => {
     e = mezclarEstado(e, { alergias: ["Penicilina"] });
     expect(proximoPaso(e)).toBe("remedios");
     e = mezclarEstado(e, { remediosRespondido: true });
-    expect(proximoPaso(e)).toBe("turnos");
-    e = mezclarEstado(e, { turnosRespondido: true, medicionesRespondido: true });
+    // Los turnos no se preguntan en la charla: después de los remedios, mediciones.
+    expect(proximoPaso(e)).toBe("mediciones");
+    e = mezclarEstado(e, { medicionesRespondido: true });
     expect(proximoPaso(e)).toBeNull();
   });
   it("una respuesta vacía no borra lo ya contestado", () => {

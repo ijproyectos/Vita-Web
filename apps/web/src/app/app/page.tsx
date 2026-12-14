@@ -36,6 +36,8 @@ import { indicacionDeComida, textoDosis } from "@/lib/medicamentos/tipos";
 import { AvatarPersona } from "@/components/vita/avatar-persona";
 import { nombreConMayuscula } from "@/lib/perfil/formato";
 import { TurnosHome } from "./turnos-home";
+import { TarjetaSumarTurno } from "@/components/vita/tarjeta-sumar-turno";
+import { mostrarSugerenciaTurno } from "@/lib/turnos/sugerir-turno";
 import { InicioSoloMirar } from "./inicio-solo-mirar";
 
 export default async function HomePage(props: PageProps<"/app">) {
@@ -165,6 +167,13 @@ export default async function HomePage(props: PageProps<"/app">) {
       {edadCumple !== null && <TarjetaCumpleanos nombre={nombre} edad={edadCumple} esPropio={activo.esPropio} />}
 
       {activo.esPropio && <TarjetaAvisosApagados />}
+
+      {mostrarSugerenciaTurno({
+        onboardingCompletadoAt: perfil?.onboarding_completado_at,
+        ahora: new Date(),
+        hayTurnos: turnosProximos.length > 0,
+        puedeEditar,
+      }) && <TarjetaSumarTurno personaId={pid} nombre={activo.esPropio ? null : nombre} />}
 
       <TarjetaObservaciones items={aItemsObservacion(observaciones)} puedeDescartar={puedeEditar} />
 
