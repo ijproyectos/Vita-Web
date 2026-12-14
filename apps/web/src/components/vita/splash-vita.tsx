@@ -1,5 +1,5 @@
-// Pantalla de carga al abrir la app: "vita." aparece letra por letra (después
-// las letras hacen una ola y el punto ámbar late) y entra vita saludando.
+// Pantalla de carga al abrir la app: "¡Hola, soy vita!" aparece letra por
+// letra (después las letras hacen una ola) y entra vita saludando.
 //
 // vita es el personaje 3D de la app grabado cuadro por cuadro en un ciclo de
 // saludo de 1,6 s (public/vita/saludo.webp, generado con
@@ -9,47 +9,51 @@
 //
 // Sin duración fija: la muestra el `loading.tsx` de la raíz mientras el
 // servidor arma la pantalla y se va sola apenas llegan los datos.
-const LETRAS = ["v", "i", "t", "a"];
+const FRASE = "¡Hola, soy vita!";
+// Cada letra por separado (para la entrada y la ola); "vita" va más gruesa.
+const INICIO_VITA = FRASE.indexOf("vita");
+const LETRAS = [...FRASE].map((c, n) => ({ c, n, vita: n >= INICIO_VITA && n < INICIO_VITA + 4 }));
 
 export function SplashVita() {
   return (
     <div
       role="status"
-      aria-label="Cargando vita"
+      aria-label="¡Hola, soy vita! Cargando"
       className="splash-entrada splash-fondo fixed inset-0 z-50 flex flex-col items-center justify-center px-6"
     >
-      <div className="relative size-[176px]">
+      <div className="relative size-[204px]">
         <picture>
           <source srcSet="/vita/saludo-quieto.webp" media="(prefers-reduced-motion: reduce)" />
           <img
             src="/vita/saludo.webp"
             alt=""
-            width={176}
-            height={176}
+            width={204}
+            height={204}
             fetchPriority="high"
             decoding="async"
-            className="splash-vita size-[176px]"
+            className="splash-vita size-[204px]"
           />
         </picture>
-        <span aria-hidden className="splash-destello left-[140px] top-[34px] size-[7px]" style={{ animationDelay: "900ms" }} />
-        <span aria-hidden className="splash-destello left-[160px] top-[66px] size-[5px]" style={{ animationDelay: "1150ms" }} />
-        <span aria-hidden className="splash-destello left-[20px] top-[52px] size-[5px]" style={{ animationDelay: "1400ms" }} />
+        <span aria-hidden className="splash-destello left-[156px] top-[44px] size-[7px]" style={{ animationDelay: "900ms" }} />
+        <span aria-hidden className="splash-destello left-[176px] top-[74px] size-[5px]" style={{ animationDelay: "1150ms" }} />
+        <span aria-hidden className="splash-destello left-[32px] top-[62px] size-[5px]" style={{ animationDelay: "1400ms" }} />
       </div>
 
-      <div
+      <p
         aria-hidden
-        className="mt-3 flex font-heading text-[52px] leading-none font-extrabold text-cream"
-        style={{ letterSpacing: "-0.06em" }}
+        className="mt-4 font-heading text-[34px] leading-none font-bold whitespace-pre text-cream"
+        style={{ letterSpacing: "-0.04em" }}
       >
-        {LETRAS.map((l, n) => (
-          <span key={n} className="splash-letra" style={{ animationDelay: `${150 + n * 90}ms, ${1100 + n * 110}ms` }}>
-            {l}
+        {LETRAS.map(({ c, vita, n }) => (
+          <span
+            key={n}
+            className={vita ? "splash-letra font-extrabold" : "splash-letra"}
+            style={{ animationDelay: `${150 + n * 45}ms, ${1100 + n * 70}ms` }}
+          >
+            {c}
           </span>
         ))}
-        <span className="splash-letra splash-latido text-amber" style={{ animationDelay: `${150 + LETRAS.length * 90}ms, 1100ms` }}>
-          .
-        </span>
-      </div>
+      </p>
     </div>
   );
 }

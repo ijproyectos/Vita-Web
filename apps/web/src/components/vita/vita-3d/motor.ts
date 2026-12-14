@@ -644,6 +644,10 @@ function paso(i: Interno, now: number, dt: number) {
     acc.brazoFx = 0;
     acc.brazoL = 0.45 + Math.sin(f * 2) * 0.06;
     acc.brazoR = 2.35 + Math.sin(f * 2) * 0.35;
+    // Hombros un poco afuera y adelante: si no, el cuerpo tapa el nacimiento
+    // del brazo y parece cortado.
+    rig.brazos[0].position.set(-(A - 0.025), B - 0.05, 0.07);
+    rig.brazos[1].position.set(A - 0.025, B - 0.05, 0.07);
   }
   rig.pose.position.set(acc.px, acc.py, 0);
   rig.pose.rotation.set(acc.rx, 0, acc.rz);
