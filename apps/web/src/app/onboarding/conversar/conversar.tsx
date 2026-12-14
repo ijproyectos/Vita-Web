@@ -12,7 +12,7 @@ import { VitaIcon } from "@/lib/vita-icons";
 import { FilaTurno } from "@/components/vita/fila-turno";
 import { SelectorFechaRueda } from "@/components/vita/selector-fecha-rueda";
 import { AgregarSaludCharla } from "@/components/vita/agregar-salud";
-import { FormularioMedicamento } from "@/components/vita/formulario-medicamento";
+import { TarjetaRemedioCharla, type RemedioGuardado } from "./remedio-charla";
 import { anioInicialRueda, nombreEscrito, textoFechaElegida } from "@/lib/onboarding/rueda-fecha";
 import {
   agregarItem,
@@ -487,16 +487,12 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
       return;
     }
     formMed.current += 1;
-    decir(texto ?? q((n) => `Cargá el remedio de ${n} acá abajo, igual que en la app.`, "Cargalo acá abajo, igual que en la app."));
+    decir(texto ?? q((n) => `Cargá el remedio de ${n} acá abajo.`, "Cargalo acá abajo."));
     setVista({ tipo: "med-form", n: formMed.current });
   }
 
-  function remedioGuardado(fd: FormData) {
-    const nombre = String(fd.get("nombre") ?? "").trim();
-    const dosis = String(fd.get("dosis") ?? "").trim();
-    const titulo = dosis ? `${nombre} ${dosis} ${String(fd.get("unidad") ?? "")}`.trim() : nombre;
-    const horas = fd.getAll("tomaHora").map(String);
-    agregarBurbujaUsuario(horas.length > 0 ? `${titulo} · ${horas.join(", ")}` : titulo);
+  function remedioGuardado({ titulo, horas }: RemedioGuardado) {
+    agregarBurbujaUsuario(`${titulo} · ${horas.join(", ")}`);
     remediosRonda.current += 1;
     setHayAvance(true);
     setResumen((r) => ({ ...r, meds: [...r.meds, { titulo, tomas: horas }] }));
@@ -927,13 +923,12 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
 
         {!escribiendo && vista.tipo === "med-form" && (
           <div className="pl-[46px]">
-            <FormularioMedicamento
+            <TarjetaRemedioCharla
               key={vista.n}
               accion={crearMedicamentoCharlaAction}
-              enCharla
               etiquetaGuardar={esPersona && nombrePersona ? `Guardar remedio de ${nombrePersona}` : "Guardar remedio"}
-              camposOcultos={esPersona && personaId ? { personaId } : undefined}
-              onExito={remedioGuardado}
+              personaId={esPersona ? personaId ?? undefined : undefined}
+              onGuardado={remedioGuardado}
               onCancelar={cancelarRemedio}
             />
           </div>

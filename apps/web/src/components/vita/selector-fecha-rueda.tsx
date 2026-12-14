@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 // fecha de nacimiento, donde un calendario obliga a pasar decenas de años.
 // Con teclado: flechas arriba/abajo en cada columna. Sin estado del servidor:
 // avisa con onConfirmar(dia, mes, anio).
-const FILA = 40;
+const FILA = 34;
 const VISIBLES = 5; // filas a la vista; la del medio es la elegida
 
 export function SelectorFechaRueda({
@@ -33,7 +33,7 @@ export function SelectorFechaRueda({
   const dias = Array.from({ length: totalDias }, (_, i) => String(i + 1));
 
   return (
-    <div className="rounded-[var(--radius-item)] bg-card p-3 shadow-card">
+    <div className="rounded-[18px] bg-card p-2.5 shadow-card">
       <div className="relative flex gap-1">
         {/* Banda de la fila elegida, detrás de las tres columnas. */}
         <div
@@ -41,14 +41,14 @@ export function SelectorFechaRueda({
           className="pointer-events-none absolute inset-x-0 rounded-[12px] bg-persona-1-tint"
           style={{ top: FILA * Math.floor(VISIBLES / 2), height: FILA }}
         />
-        <Rueda etiqueta="Día" items={dias} indice={dia - 1} onCambio={(i) => setDia(i + 1)} className="w-[56px]" />
+        <Rueda etiqueta="Día" items={dias} indice={dia - 1} onCambio={(i) => setDia(i + 1)} className="w-[48px]" />
         <Rueda etiqueta="Mes" items={MESES} indice={mes - 1} onCambio={(i) => setMes(i + 1)} className="flex-1" />
-        <Rueda etiqueta="Año" items={anios.map(String)} indice={anios.indexOf(anio)} onCambio={(i) => setAnio(anios[i])} className="w-[76px]" />
+        <Rueda etiqueta="Año" items={anios.map(String)} indice={anios.indexOf(anio)} onCambio={(i) => setAnio(anios[i])} className="w-[66px]" />
       </div>
       <button
         type="button"
         onClick={() => onConfirmar(dia, mes, anio)}
-        className="mt-3 h-12 w-full rounded-full bg-primary text-[15px] font-extrabold text-primary-foreground shadow-cta"
+        className="mt-2.5 h-10 w-full rounded-full bg-primary text-[13.5px] font-extrabold text-primary-foreground shadow-cta-sm"
       >
         {textoBoton}
       </button>
@@ -141,7 +141,7 @@ function Rueda({
           onClick={() => ir(i)}
           className={cn(
             "flex w-full snap-center items-center justify-center font-heading tabular-nums transition-colors",
-            i === indice ? "text-[18px] font-extrabold text-ink" : "text-[16px] font-semibold text-slate-brand"
+            i === indice ? "text-[15.5px] font-extrabold text-ink" : "text-[14px] font-semibold text-slate-brand"
           )}
           style={{ height: FILA }}
         >
