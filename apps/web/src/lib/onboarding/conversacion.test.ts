@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  agregarItem,
   estadoDesdePerfil,
   estadoVacio,
   leerCantidadRemedios,
-  marcarResultado,
   mezclarEstado,
-  pendientesDeGuardar,
   proximoPaso,
-  quitarItem,
   separarNombresRemedios,
 } from "./conversacion";
 
@@ -52,39 +48,18 @@ describe("proximoPaso / mezclarEstado", () => {
 describe("estadoDesdePerfil", () => {
   it("retoma sin repetir lo ya guardado", () => {
     const e = estadoDesdePerfil(
-      { fecha_nacimiento: "1950-03-12", condiciones: [{ label: "Diabetes" }], alergias: [], mediciones_en_casa: "presion" },
-      { tieneRemedios: true, tieneTurnos: false },
+      { fecha_nacimiento: "1950-03-12", condiciones: [{ label: "Diabetes" }], alergias: [] },
+      { tieneRemedios: true },
       HOY
     );
     expect(e.nacimiento).toMatchObject({ tipo: "fecha", edad: 76 });
     expect(proximoPaso(e)).toBe("alergias");
   });
   it("un rango declarado alcanza para no volver a preguntar la edad", () => {
-    expect(estadoDesdePerfil({ edad_rango: "30-39" }, { tieneRemedios: false, tieneTurnos: false }, HOY).nacimientoRespondido).toBe(true);
+    expect(estadoDesdePerfil({ edad_rango: "30-39" }, { tieneRemedios: false }, HOY).nacimientoRespondido).toBe(true);
   });
   it("perfil inexistente = todo por preguntar", () => {
-    expect(proximoPaso(estadoDesdePerfil(null, { tieneRemedios: false, tieneTurnos: false }, HOY))).toBe("nacimiento");
-  });
-});
-
-describe("listas editables", () => {
-  it("agrega varios, quita los no guardados y conserva los guardados", () => {
-    let l = agregarItem<string>([], "a", "Losartán");
-    l = agregarItem(l, "b", "Metformina");
-    l = agregarItem(l, "c", "Aspirina");
-    expect(l).toHaveLength(3);
-    l = quitarItem(l, "b");
-    expect(l.map((i) => i.id)).toEqual(["a", "c"]);
-    l = marcarResultado(l, "a", { ok: true });
-    l = quitarItem(l, "a");
-    expect(l.map((i) => i.id)).toEqual(["a", "c"]);
-  });
-  it("un fallo deja el elemento en la lista con su error y reintenta solo los pendientes", () => {
-    let l = agregarItem(agregarItem<string>([], "a", "x"), "b", "y");
-    l = marcarResultado(l, "a", { ok: true });
-    l = marcarResultado(l, "b", { ok: false, error: "duplicado" });
-    expect(l[1].error).toBe("duplicado");
-    expect(pendientesDeGuardar(l).map((i) => i.id)).toEqual(["b"]);
+    expect(proximoPaso(estadoDesdePerfil(null, { tieneRemedios: false }, HOY))).toBe("nacimiento");
   });
 });
 

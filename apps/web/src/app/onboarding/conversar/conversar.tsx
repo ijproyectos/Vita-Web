@@ -3,29 +3,17 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import type { MedicionesEnCasa, UsoApp } from "@/lib/perfil/tipos";
+import type { UsoApp } from "@/lib/perfil/tipos";
 import { CLASES_COLOR } from "@/lib/familia/colores";
 import type { ColorPerfil } from "@/lib/familia/tipos";
 import { generarCodigoAccesoAction } from "@/app/cuidar/[elderId]/actions";
 import { fechaISOEnAR } from "@/lib/rutina/formato";
 import { VitaIcon } from "@/lib/vita-icons";
-import { FilaTurno } from "@/components/vita/fila-turno";
 import { SelectorFechaRueda } from "@/components/vita/selector-fecha-rueda";
 import { AgregarSaludCharla } from "@/components/vita/agregar-salud";
 import { TarjetaRemedioCharla, type RemedioGuardado } from "./remedio-charla";
 import { anioInicialRueda, nombreEscrito, textoFechaElegida } from "@/lib/onboarding/rueda-fecha";
-import {
-  agregarItem,
-  estadoVacio,
-  marcarResultado,
-  mezclarEstado,
-  pendientesDeGuardar,
-  proximoPaso,
-  quitarItem,
-  type EstadoPersona,
-  type ItemLista,
-  type PasoConversacion,
-} from "@/lib/onboarding/conversacion";
+import { estadoVacio, mezclarEstado, proximoPaso, type EstadoPersona, type PasoConversacion } from "@/lib/onboarding/conversacion";
 import {
   anioDeNacimiento,
   combinarPartes,
@@ -47,9 +35,7 @@ import {
   guardarAlergiasPropiasAction,
   guardarCondicionesPropiasAction,
   crearMedicamentoCharlaAction,
-  guardarMedicionesEnCasaAction,
   guardarNacimientoAction,
-  guardarTurnoPropioAction,
   leerNacimientoAction,
   marcarUsoAmbosAction,
 } from "./actions";
@@ -69,33 +55,15 @@ import { horasDeRemedio, remediosVisibles } from "./medicamento-guiado";
 // CLAUDE.md). El único useEffect real es el de autoscroll, que no hace
 // setState.
 
-// Pasos de salud (V7 `chipsFor`). Se preguntan igual para quien está logueada
-// y para la persona a cargo (en tercera persona): ambas son perfiles reales.
-const ESPECIALIDADES = ["Clínico", "Cardiólogo", "Traumatólogo", "Oculista", "Otro"] as const;
+// "¿Tomás algún remedio?" se responde con chips; el resto, con widgets.
+type PasoChips = "med";
+const OPCIONES_CHIPS: Record<PasoChips, readonly string[]> = { med: ["Sí", "No", "Saltear"] };
 
-type PasoChips = "med" | "turno" | "turno-otro" | "turno-spec" | "meas";
-const OPCIONES_CHIPS: Record<PasoChips, readonly string[]> = {
-  med: ["Sí", "No", "Saltear"],
-  turno: ["Sí", "No", "Saltear"],
-  "turno-otro": ["Sí", "No"],
-  "turno-spec": ESPECIALIDADES,
-  meas: ["Presión", "Azúcar", "Las dos", "No", "Saltear"],
-};
-
-type TurnoBorrador = { especialidad: string; fecha: string; hora: string; lugar: string | null };
 type RemedioResumen = { titulo: string; tomas: string[] };
 
 // Lo ya guardado, para la tarjeta de resumen del final.
-type ResumenPropio = { cond: string[]; alergias: string[]; meds: RemedioResumen[]; turnos: TurnoBorrador[]; meas: string | null };
-const RESUMEN_VACIO: ResumenPropio = { cond: [], alergias: [], meds: [], turnos: [], meas: null };
-
-// Chip de mediciones -> valor de perfiles.mediciones_en_casa ("Saltear" no guarda nada).
-const MEDICIONES_POR_CHIP: Record<string, MedicionesEnCasa | undefined> = {
-  Presión: "presion",
-  Azúcar: "glucemia",
-  "Las dos": "ambas",
-  No: "ninguna",
-};
+type ResumenPropio = { cond: string[]; alergias: string[]; meds: RemedioResumen[] };
+const RESUMEN_VACIO: ResumenPropio = { cond: [], alergias: [], meds: [] };
 
 const RELACIONES = ["Mamá", "Papá", "Hijo/a", "Pareja", "Abuelo/a", "Otro"] as const;
 const ETIQUETA_COLOR: Record<ColorPerfil, string> = { teal: "verde agua", violeta: "violeta", ambar: "ámbar", rosa: "rosa", azul: "azul" };
@@ -127,10 +95,6 @@ type Vista =
   | { tipo: "handoff-vos" }
   | { tipo: "multi"; paso: "cond" | "alergia" }
   | { tipo: "chips"; paso: PasoChips }
-  | { tipo: "turno-spec-texto" }
-  | { tipo: "turno-fecha"; especialidad: string }
-  | { tipo: "turno-lugar"; especialidad: string; fecha: string; hora: string }
-  | { tipo: "turno-revision" }
   | { tipo: "resumen-propio" }
   | { tipo: "compartir" }
   // El código ya quedó en el historial; solo falta el botón para seguir.
@@ -162,16 +126,6 @@ function armarPregunta(paso: PasoConversacion, quien: string | null): { textos: 
       return {
         textos: [q((n) => `¿${n} toma algún remedio?`, "¿Tomás algún remedio?")],
         vista: { tipo: "chips", paso: "med" },
-      };
-    case "turnos":
-      return {
-        textos: [q((n) => `¿${n} tiene algún turno médico próximo?`, "¿Tenés algún turno médico próximo?")],
-        vista: { tipo: "chips", paso: "turno" },
-      };
-    case "mediciones":
-      return {
-        textos: [q((n) => `¿${n} se mide la presión o el azúcar en casa?`, "¿Te medís la presión o el azúcar en casa?")],
-        vista: { tipo: "chips", paso: "meas" },
       };
   }
 }
@@ -248,7 +202,6 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   // Remedios guardados en esta ronda (para el cierre) y número de formulario.
   const remediosRonda = useRef(0);
   const formMed = useRef(0);
-  const [turnos, setTurnos] = useState<ItemLista<TurnoBorrador>[]>([]);
   // El aviso de "contar pastillas por foto" se dice una sola vez por recorrido.
   const avisoPastillasDicho = useRef(false);
 
@@ -485,7 +438,6 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   // "Sí" -> el formulario de "Agregar medicamento" de la app, dentro de la
   // charla (cada remedio se guarda al tocar Guardar) -> "¿Tomás otro?".
 
-  const etiquetaPara = esPersona ? nombrePersona ?? "la persona que cuidás" : "vos";
 
   function empezarRemedios(texto?: string) {
     if (esPersona && !personaId) {
@@ -539,7 +491,6 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
     setTabActiva("vos");
     setResumen(RESUMEN_VACIO);
     remediosRonda.current = 0;
-    setTurnos([]);
     decir(texto);
     avanzar("vos");
   }
@@ -644,134 +595,13 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
 
   function responderChip(paso: PasoChips, valor: string) {
     agregarBurbujaUsuario(valor);
-    const omitido = valor === "Saltear" || valor === "No";
-
-    switch (paso) {
-      case "med":
-        if (valor === "Sí") {
-          empezarRemedios();
-        } else {
-          actualizarEstado(clave, { remediosRespondido: true });
-          avanzar(clave, [valor === "Saltear" ? "Perfecto." : "Buenísimo."]);
-        }
-        break;
-      case "turno":
-        if (valor === "Sí") {
-          decir("¿Con qué médico?");
-          setVista({ tipo: "chips", paso: "turno-spec" });
-        } else {
-          actualizarEstado(clave, { turnosRespondido: true });
-          avanzar(clave, [valor === "Saltear" ? "Perfecto." : "Buenísimo."]);
-        }
-        break;
-      case "turno-otro":
-        if (valor === "Sí") {
-          decir("¿Con qué médico?");
-          setVista({ tipo: "chips", paso: "turno-spec" });
-        } else {
-          decir(turnos.length > 1 ? "Estos son los turnos. Podés quitar alguno antes de guardar:" : "Revisá el turno antes de guardar:");
-          setVista({ tipo: "turno-revision" });
-        }
-        break;
-      case "turno-spec":
-        if (valor === "Otro") {
-          decir("¿Con qué especialidad?");
-          setVista({ tipo: "turno-spec-texto" });
-        } else {
-          pedirFechaTurno(valor);
-        }
-        break;
-      case "meas": {
-        const guardar = MEDICIONES_POR_CHIP[valor];
-        if (guardar && esPersona && !personaId) {
-          // Sin el id de la persona no se guarda: iría al perfil propio.
-          toast.error("No encontramos el perfil de la persona. Recargá la página.");
-        } else if (guardar) {
-          void guardarMedicionesEnCasaAction(guardar, esPersona ? personaId ?? undefined : undefined).then((r) => {
-            if (r.status === "error") toast.error("No pudimos guardar esa respuesta, la podés cargar después.");
-          }, () => toast.error("No pudimos guardar esa respuesta, la podés cargar después."));
-        }
-        setResumen((prev) => ({ ...prev, meas: omitido ? null : valor === "Las dos" ? "Presión · Azúcar" : valor }));
-        actualizarEstado(clave, { medicionesRespondido: true });
-        avanzar(clave, [omitido ? "Dale." : "Perfecto, cuando quieras anotar una medición, hablame y la guardo."]);
-        break;
-      }
+    if (paso !== "med") return;
+    if (valor === "Sí") {
+      empezarRemedios();
+    } else {
+      actualizarEstado(clave, { remediosRespondido: true });
+      avanzar(clave, ["Dale."]);
     }
-  }
-
-  // ---- Turnos: uno o varios, se confirman todos juntos ------------------------
-
-  function pedirFechaTurno(especialidad: string) {
-    decir("¿Cuándo es? Elegí el día y la hora.");
-    setVista({ tipo: "turno-fecha", especialidad });
-  }
-
-  function responderEspecialidad(texto: string) {
-    agregarBurbujaUsuario(texto);
-    pedirFechaTurno(texto);
-  }
-
-  function confirmarFechaTurno(especialidad: string, fecha: string, hora: string) {
-    if (fecha < fechaISOEnAR()) {
-      toast.error("Esa fecha ya pasó. Elegí un día de hoy en adelante.");
-      return;
-    }
-    agregarBurbujaUsuario(`${fecha.split("-").reverse().join("/")} · ${hora}`);
-    decir("¿Dónde es? Escribí el lugar o la dirección.");
-    setVista({ tipo: "turno-lugar", especialidad, fecha, hora });
-  }
-
-  // El turno pasa a la lista (todavía no se guarda) y se pregunta si hay otro.
-  function agregarTurnoALista(v: { especialidad: string; fecha: string; hora: string }, lugar: string | null) {
-    agregarBurbujaUsuario(lugar ?? "Lo cargo después");
-    setTurnos((prev) => agregarItem(prev, nuevoId(), { ...v, lugar }));
-    decir(q((n) => `Anotado. ¿${n} tiene algún otro turno?`, "Anotado. ¿Tenés algún otro turno?"));
-    setVista({ tipo: "chips", paso: "turno-otro" });
-  }
-
-  function agregarOtroTurno() {
-    agregarBurbujaUsuario("Agregar otro");
-    decir("¿Con qué médico?");
-    setVista({ tipo: "chips", paso: "turno-spec" });
-  }
-
-  const guardandoTurnos = useRef(false);
-
-  async function guardarTodosTurnos() {
-    if (guardandoTurnos.current) return;
-    if (esPersona && !personaId) {
-      toast.error("No encontramos el perfil de la persona. Recargá la página.");
-      return;
-    }
-    guardandoTurnos.current = true;
-    setEscribiendo(true);
-    let lista = turnos;
-    const nuevos: TurnoBorrador[] = [];
-    for (const item of pendientesDeGuardar(lista)) {
-      const r = await guardarTurnoPropioAction(item.datos, esPersona ? (personaId as string) : undefined).catch(
-        () => ({ status: "error", message: "revisá tu conexión e intentá de nuevo" }) as const
-      );
-      lista = marcarResultado(lista, item.id, r.status === "success" ? { ok: true } : { ok: false, error: r.message });
-      if (r.status === "success") nuevos.push(item.datos);
-    }
-    setTurnos(lista);
-    setEscribiendo(false);
-    guardandoTurnos.current = false;
-
-    if (nuevos.length > 0) {
-      setHayAvance(true);
-      setResumen((r) => ({ ...r, turnos: [...r.turnos, ...nuevos] }));
-    }
-    const fallaron = lista.filter((i) => !i.guardado);
-    if (fallaron.length > 0) {
-      toast.error(`No se pudo guardar: ${fallaron.map((i) => i.datos.especialidad).join(", ")}.`);
-      return;
-    }
-    agregarTarjeta(<TarjetaRevisionTurnos items={lista} etiquetaPara={etiquetaPara} congelada />);
-    agregarBurbujaUsuario(lista.length > 0 ? "Guardar todo" : "Seguir sin turnos");
-    actualizarEstado(clave, { turnosRespondido: true });
-    setTurnos([]);
-    avanzar(clave, [lista.length > 0 ? "Anotado. Te aviso el día antes y esa mañana." : "Dale."]);
   }
 
   function mostrarResumenFinal(c: Clave) {
@@ -824,8 +654,6 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   function enviarDesdeCampo(texto: string, audioSeg?: number) {
     if (vista.tipo === "nombre") responderNombre(vista.relacion, texto, audioSeg);
     else if (vista.tipo === "nacimiento") void responderNacimiento(vista, texto, audioSeg);
-    else if (vista.tipo === "turno-spec-texto") responderEspecialidad(texto);
-    else if (vista.tipo === "turno-lugar") agregarTurnoALista(vista, texto);
   }
 
   return (
@@ -973,30 +801,6 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
           </div>
         )}
 
-        {!escribiendo && vista.tipo === "turno-fecha" && (
-          <div className="pl-[46px]">
-            <TarjetaFechaTurno onConfirmar={(fecha, hora) => confirmarFechaTurno(vista.especialidad, fecha, hora)} />
-          </div>
-        )}
-
-        {!escribiendo && vista.tipo === "turno-lugar" && (
-          <div className="pl-[46px]">
-            <ChipBoton texto="Lo cargo después" onClick={() => agregarTurnoALista(vista, null)} />
-          </div>
-        )}
-
-        {!escribiendo && vista.tipo === "turno-revision" && (
-          <div className="pl-[46px]">
-            <TarjetaRevisionTurnos
-              items={turnos}
-              etiquetaPara={etiquetaPara}
-              onQuitar={(id) => setTurnos((prev) => quitarItem(prev, id))}
-              onAgregarOtro={agregarOtroTurno}
-              onGuardar={() => void guardarTodosTurnos()}
-            />
-          </div>
-        )}
-
         {!escribiendo && vista.tipo === "compartir" && (
           <div className="flex flex-col gap-3 pl-[46px]">
             <TarjetaResumenPropia resumen={resumen} titulo={`Perfil de ${nombrePersona ?? "la persona"}`} sub={subPersona(relacionPersona, nacimientoPersona)} color={colorPersona} />
@@ -1044,10 +848,6 @@ function placeholderDelPaso(vista: Vista): string | null {
       return "Nombre";
     case "nacimiento":
       return "O escribila: 12/3/1950";
-    case "turno-spec-texto":
-      return "Ej: Dermatólogo";
-    case "turno-lugar":
-      return "Escribí el lugar";
     default:
       return null;
   }
@@ -1143,110 +943,6 @@ function MarcaCongelada({ texto }: { texto: string }) {
   );
 }
 
-// Las horas del remedio, todo dentro de la tarjeta: momento del día, hora con
-// − / + y más horarios. Cuántos haya es cuántas veces por día lo toma.
-function BotonQuitar({ onClick, etiqueta }: { onClick: () => void; etiqueta: string }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={`Quitar ${etiqueta}`}
-      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-card text-subtle shadow-item"
-    >
-      <VitaIcon name="close" size={14} />
-    </button>
-  );
-}
-
-function TarjetaRevisionTurnos({
-  items,
-  etiquetaPara,
-  onQuitar,
-  onAgregarOtro,
-  onGuardar,
-  congelada,
-}: {
-  items: ItemLista<TurnoBorrador>[];
-  etiquetaPara: string;
-  onQuitar?: (id: string) => void;
-  onAgregarOtro?: () => void;
-  onGuardar?: () => void;
-  congelada?: boolean;
-}) {
-  const anioActual = Number(fechaISOEnAR().slice(0, 4));
-  return (
-    <div className="flex flex-col gap-3 rounded-[20px] bg-card p-3.5 shadow-card">
-      <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-        Turnos de {etiquetaPara} · {items.length}
-      </div>
-      {items.length === 0 && <p className="text-[13px] text-subtle">No quedó ningún turno en la lista.</p>}
-      <div className="flex flex-col gap-2">
-        {items.map((it) => (
-          <div key={it.id} className="flex flex-col gap-1">
-            <FilaTurno
-              turno={it.datos}
-              anioActual={anioActual}
-              accion={
-                it.guardado ? (
-                  <MarcaCongelada texto="Guardado" />
-                ) : !congelada && onQuitar ? (
-                  <BotonQuitar onClick={() => onQuitar(it.id)} etiqueta={it.datos.especialidad} />
-                ) : undefined
-              }
-            />
-            {it.error && <div className="break-words px-1 text-[12px] font-bold text-destructive">No se pudo guardar: {it.error}</div>}
-          </div>
-        ))}
-      </div>
-      {congelada ? (
-        <MarcaCongelada texto={items.length > 0 ? "Guardados" : "Sin turnos"} />
-      ) : (
-        <div className="flex gap-2">
-          <button type="button" onClick={onAgregarOtro} className="flex-1 rounded-full bg-secondary py-2.5 text-[12.5px] font-semibold">
-            Agregar otro
-          </button>
-          <button type="button" onClick={onGuardar} className="flex-1 rounded-full bg-primary py-2.5 text-[12.5px] font-bold text-primary-foreground">
-            {items.length === 0 ? "Seguir sin turnos" : items.length === 1 ? "Guardar" : "Guardar todo"}
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function TarjetaFechaTurno({ onConfirmar }: { onConfirmar: (fecha: string, hora: string) => void }) {
-  const [fecha, setFecha] = useState("");
-  const [hora, setHora] = useState("09:00");
-
-  return (
-    <div className="flex flex-col gap-2.5 rounded-[var(--radius-card)] bg-card p-3.5 shadow-card">
-      <input
-        type="date"
-        value={fecha}
-        min={fechaISOEnAR()}
-        onChange={(e) => setFecha(e.target.value)}
-        aria-label="Día del turno"
-        className="rounded-[14px] bg-secondary px-3 py-2 text-[13px] font-semibold outline-none"
-      />
-      <input
-        type="time"
-        value={hora}
-        onChange={(e) => setHora(e.target.value)}
-        aria-label="Hora del turno"
-        className="rounded-[14px] bg-secondary px-3 py-2 text-[13px] font-semibold outline-none"
-      />
-      <button
-        type="button"
-        disabled={!fecha || !hora}
-        onClick={() => onConfirmar(fecha, hora)}
-        className="rounded-full bg-primary py-2 text-[12.5px] font-bold text-primary-foreground disabled:opacity-50"
-      >
-        Seguir
-      </button>
-    </div>
-  );
-}
-
 function subPersona(relacion: string | null, nacimiento: Nacimiento | null): string {
   const edad = edadDeNacimiento(nacimiento);
   return [relacion, edad !== null ? `${edad} años` : null].filter(Boolean).join(" · ");
@@ -1254,9 +950,7 @@ function subPersona(relacion: string | null, nacimiento: Nacimiento | null): str
 
 // Tarjeta de resumen (V7 `who === 'c'`): lo que quedó cargado, "Sin cargar"
 // en lo que se salteó. Sin `color` es la propia ("Tu perfil"); con `color`,
-// la de la persona a cargo. Los remedios y los turnos se apilan debajo de su
-// título (uno por bloque), no en una columna angosta a la derecha: con varios
-// se leen enteros y envuelven.
+// la de la persona a cargo. Los remedios se listan uno por renglón.
 export function TarjetaResumenPropia({
   resumen,
   titulo = "Tu perfil",
@@ -1271,12 +965,9 @@ export function TarjetaResumenPropia({
   const filas: [string, string[]][] = [
     ["Condición", resumen.cond.length ? [resumen.cond.join(", ")] : []],
     ["Alergia", resumen.alergias.length ? [resumen.alergias.join(", ")] : []],
-    ["Mediciones", resumen.meas ? [resumen.meas] : []],
   ];
   const clases = color ? CLASES_COLOR[color] : null;
   const inicial = titulo.replace(/^Perfil de /, "").trim().charAt(0).toUpperCase() || "V";
-  const anioActual = Number(fechaISOEnAR().slice(0, 4));
-
   return (
     <div className="flex flex-col gap-3 rounded-[20px] bg-card p-[15px] shadow-card">
       <div className="flex items-center gap-[11px]">
@@ -1298,23 +989,10 @@ export function TarjetaResumenPropia({
         </div>
       </div>
       <div className="flex flex-col border-t border-line-soft">
-        {filas.slice(0, 2).map(([k, v]) => (
+        {filas.map(([k, v]) => (
           <FilaResumen key={k} etiqueta={k} lineas={v} />
         ))}
         <RemediosResumen meds={resumen.meds} />
-        {resumen.turnos.length === 0 ? (
-          <FilaResumen etiqueta="Turnos" lineas={[]} />
-        ) : (
-          <div className="flex flex-col gap-2 border-b border-line-soft py-[9px]">
-            <span className="text-[13px] font-semibold text-slate-brand">Turnos · {resumen.turnos.length}</span>
-            {resumen.turnos.map((t, i) => (
-              <FilaTurno key={`${t.fecha}-${t.hora}-${i}`} turno={t} anioActual={anioActual} />
-            ))}
-          </div>
-        )}
-        {filas.slice(2).map(([k, v]) => (
-          <FilaResumen key={k} etiqueta={k} lineas={v} />
-        ))}
       </div>
     </div>
   );

@@ -8,7 +8,9 @@
 // que decide qué falta preguntar a partir de lo que ya se sabe.
 import type { Nacimiento } from "./nacimiento";
 
-export type PasoConversacion = "nacimiento" | "condiciones" | "alergias" | "remedios" | "turnos" | "mediciones";
+// Turnos y mediciones no se preguntan en la charla (decisión 2026-12-14): Inicio
+// los ofrece después en "vita te puede recordar…".
+export type PasoConversacion = "nacimiento" | "condiciones" | "alergias" | "remedios";
 
 export type EstadoPersona = {
   /** Lo que se sabe del nacimiento (null = nunca se preguntó). */
@@ -19,8 +21,6 @@ export type EstadoPersona = {
   condiciones: string[] | null;
   alergias: string[] | null;
   remediosRespondido: boolean;
-  turnosRespondido: boolean;
-  medicionesRespondido: boolean;
 };
 
 export function estadoVacio(): EstadoPersona {
@@ -30,8 +30,6 @@ export function estadoVacio(): EstadoPersona {
     condiciones: null,
     alergias: null,
     remediosRespondido: false,
-    turnosRespondido: false,
-    medicionesRespondido: false,
   };
 }
 
@@ -57,8 +55,6 @@ export function mezclarEstado(actual: EstadoPersona, parcial: Partial<EstadoPers
     condiciones: unir(actual.condiciones, parcial.condiciones),
     alergias: unir(actual.alergias, parcial.alergias),
     remediosRespondido: actual.remediosRespondido || Boolean(parcial.remediosRespondido),
-    turnosRespondido: actual.turnosRespondido || Boolean(parcial.turnosRespondido),
-    medicionesRespondido: actual.medicionesRespondido || Boolean(parcial.medicionesRespondido),
   };
 }
 
@@ -70,14 +66,12 @@ function pesoNacimiento(n: Nacimiento | null): number {
   return 0;
 }
 
-/** Primer paso sin contestar, en el orden de la charla; null = no falta nada. Turnos y mediciones no se preguntan. */
+/** Primer paso sin contestar, en el orden de la charla; null = no falta nada. */
 export function proximoPaso(e: EstadoPersona): PasoConversacion | null {
   if (!e.nacimientoRespondido) return "nacimiento";
   if (e.condiciones === null) return "condiciones";
   if (e.alergias === null) return "alergias";
   if (!e.remediosRespondido) return "remedios";
-  // Turnos y mediciones ya no se preguntan en la charla (decisión 2026-12-14):
-  // Inicio los ofrece 3 h después en "Completá los perfiles".
   return null;
 }
 
@@ -86,7 +80,6 @@ type PerfilConocido = {
   edad_rango?: string | null;
   condiciones?: { label: string }[] | null;
   alergias?: string[] | null;
-  mediciones_en_casa?: string | null;
 };
 
 /**
@@ -96,7 +89,7 @@ type PerfilConocido = {
  */
 export function estadoDesdePerfil(
   perfil: PerfilConocido | null,
-  extras: { tieneRemedios: boolean; tieneTurnos: boolean },
+  extras: { tieneRemedios: boolean },
   hoyISO: string
 ): EstadoPersona {
   let estado = estadoVacio();
@@ -117,31 +110,7 @@ export function estadoDesdePerfil(
   if (condiciones.length > 0) estado = mezclarEstado(estado, { condiciones });
   if ((perfil.alergias ?? []).length > 0) estado = mezclarEstado(estado, { alergias: perfil.alergias ?? [] });
   if (extras.tieneRemedios) estado = { ...estado, remediosRespondido: true };
-  if (extras.tieneTurnos) estado = { ...estado, turnosRespondido: true };
-  if (perfil.mediciones_en_casa) estado = { ...estado, medicionesRespondido: true };
   return estado;
-}
-
-// --- Listas editables (remedios, turnos) -----------------------------------
-
-/** Un elemento de una lista que se confirma toda junta antes de guardar. */
-export type ItemLista<T> = { id: string; datos: T; guardado: boolean; error?: string };
-
-export function agregarItem<T>(lista: ItemLista<T>[], id: string, datos: T): ItemLista<T>[] {
-  return [...lista, { id, datos, guardado: false }];
-}
-
-/** Quita un elemento todavía no guardado; uno ya guardado se queda (ya existe en la base). */
-export function quitarItem<T>(lista: ItemLista<T>[], id: string): ItemLista<T>[] {
-  return lista.filter((i) => i.id !== id || i.guardado);
-}
-
-export function marcarResultado<T>(lista: ItemLista<T>[], id: string, resultado: { ok: true } | { ok: false; error: string }): ItemLista<T>[] {
-  return lista.map((i) => (i.id !== id ? i : resultado.ok ? { ...i, guardado: true, error: undefined } : { ...i, error: resultado.error }));
-}
-
-export function pendientesDeGuardar<T>(lista: ItemLista<T>[]): ItemLista<T>[] {
-  return lista.filter((i) => !i.guardado);
 }
 
 // --- Cantidad de remedios -----------------------------------------------------

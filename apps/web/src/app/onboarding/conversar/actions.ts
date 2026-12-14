@@ -7,11 +7,9 @@ import * as perfilNucleo from "@/lib/perfil/nucleo";
 import * as familiaNucleo from "@/lib/familia/nucleo";
 import { rolSobre } from "@/lib/familia/perfil-activo";
 import { COLORES_PERFIL, type ColorPerfil } from "@/lib/familia/tipos";
-import * as turnosNucleo from "@/lib/turnos/nucleo";
 import { extraerNacimiento } from "@/lib/onboarding/extraer";
 import { leerEdad, leerPartesFecha, resolverNacimiento, type PartesFecha } from "@/lib/onboarding/nacimiento";
 import { fechaISOEnAR } from "@/lib/rutina/formato";
-import { MEDICIONES_EN_CASA, type MedicionesEnCasa } from "@/lib/perfil/tipos";
 import { altaDesdeFormulario } from "@/lib/medicamentos/alta-formulario";
 
 // Server Actions del onboarding conversacional nuevo — nunca lanzan (mismo
@@ -246,54 +244,6 @@ export async function guardarAlergiasPropiasAction(alergias: string[], personaId
     }
   } catch (e) {
     return errorAmigable("guardarAlergiasPropiasAction", e);
-  }
-  return { status: "success" };
-}
-
-// `fecha` es "YYYY-MM-DD" exacta (la elige la persona en el chat): como
-// todavía no hay editar/eliminar turnos, nunca se guarda una fecha aproximada.
-export async function guardarTurnoPropioAction(
-  datos: {
-    especialidad: string;
-    fecha: string;
-    hora: string;
-    lugar: string | null;
-  },
-  personaId?: string
-): Promise<EstadoAccion> {
-  const usuario = await requireUser();
-  const destino = await destinoDeEscritura(usuario.id, personaId);
-  if (!destino.ok) return { status: "error", message: destino.message };
-  const supabase = await createClient();
-
-  const especialidad = typeof datos?.especialidad === "string" ? datos.especialidad.trim() : "";
-  if (!especialidad) return { status: "error", message: "Faltan datos del turno." };
-
-  try {
-    await turnosNucleo.agregar(supabase, destino.id, {
-      especialidad,
-      fecha: String(datos.fecha),
-      hora: String(datos.hora),
-      lugar: typeof datos.lugar === "string" ? datos.lugar.trim() || null : null,
-    });
-  } catch (e) {
-    return errorAmigable("guardarTurnoPropioAction", e);
-  }
-  return { status: "success" };
-}
-
-// "¿Te medís la presión o el azúcar en casa?" (031). Si la columna no existe
-// todavía, el núcleo lo omite sin error.
-export async function guardarMedicionesEnCasaAction(valor: MedicionesEnCasa, personaId?: string): Promise<EstadoAccion> {
-  const usuario = await requireUser();
-  if (!MEDICIONES_EN_CASA.includes(valor)) return { status: "error", message: "Respuesta inválida." };
-  const destino = await destinoDeEscritura(usuario.id, personaId);
-  if (!destino.ok) return { status: "error", message: destino.message };
-  const supabase = await createClient();
-  try {
-    await perfilNucleo.guardarMedicionesEnCasa(supabase, destino.id, valor);
-  } catch (e) {
-    return errorAmigable("guardarMedicionesEnCasaAction", e);
   }
   return { status: "success" };
 }
