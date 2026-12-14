@@ -50,11 +50,23 @@ export function FormularioMedicamento({
   onExito,
   volverA = "/app/rutina",
   mostrarStock = false,
+  enCharla = false,
+  onCancelar,
+  camposOcultos,
 }: {
   accion: (prev: EstadoAccion, formData: FormData) => Promise<EstadoAccion>;
   inicial?: InicialMedicamento;
   etiquetaGuardar: string;
-  onExito?: () => void;
+  /** Recibe lo que se mandó (la charla arma con eso su resumen). */
+  onExito?: (formData: FormData) => void;
+  /**
+   * Dentro de la charla del onboarding: tarjeta con los botones al pie (no
+   * fijos abajo de la pantalla) y "Cancelar" en lugar de "Atrás".
+   */
+  enCharla?: boolean;
+  onCancelar?: () => void;
+  /** Campos ocultos extra (p. ej. personaId en la charla). */
+  camposOcultos?: Record<string, string>;
   /** Destino de Cancelar/Descartar sin historial dentro de la app. */
   volverA?: string;
   /**
@@ -64,7 +76,8 @@ export function FormularioMedicamento({
    */
   mostrarStock?: boolean;
 }) {
-  const volver = useVolver(volverA);
+  const volverPagina = useVolver(volverA);
+  const volver = () => (onCancelar ? onCancelar() : volverPagina());
   const [nombre, setNombre] = useState(inicial?.nombre ?? "");
   const [droga, setDroga] = useState("");
   const [dosisTexto, setDosisTexto] = useState(
@@ -83,7 +96,7 @@ export function FormularioMedicamento({
 
   async function ejecutar(prev: EstadoAccion, formData: FormData): Promise<EstadoAccion> {
     const resultado = await accion(prev, formData);
-    if (resultado.status === "success") onExito?.();
+    if (resultado.status === "success") onExito?.(formData);
     return resultado;
   }
 
@@ -126,7 +139,13 @@ export function FormularioMedicamento({
 
 
   return (
-    <form ref={formRef} action={formAction} className="flex flex-col gap-[22px] pb-24">
+    <form
+      ref={formRef}
+      action={formAction}
+      className={cn("flex flex-col gap-[22px]", enCharla ? "rounded-[20px] bg-card p-4 shadow-card" : "pb-24")}
+    >
+      {camposOcultos &&
+        Object.entries(camposOcultos).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <input type="hidden" name="forma" value={forma} />
       <input type="hidden" name="frecuencia" value={frecuenciaDeTomas(tomas.length)} />
       <input type="hidden" name="fechaFin" value={fechaFin ?? ""} />
@@ -252,15 +271,18 @@ export function FormularioMedicamento({
       />
 
       <div
-        className="fixed inset-x-0 bottom-0 z-20 mx-auto flex w-full max-w-md gap-2.5 bg-gradient-to-t from-background from-70% to-transparent px-[18px] pt-4"
-        style={{ paddingBottom: "var(--safe-bottom)" }}
+        className={cn(
+          "flex gap-2.5",
+          !enCharla && "fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-md bg-gradient-to-t from-background from-70% to-transparent px-[18px] pt-4"
+        )}
+        style={enCharla ? undefined : { paddingBottom: "var(--safe-bottom)" }}
       >
         <button
           type="button"
           onClick={() => volver()}
           className="rounded-full border border-foreground/10 px-[22px] py-4 font-heading text-sm font-bold text-slate-brand"
         >
-          Atrás
+          {enCharla ? "Cancelar" : "Atrás"}
         </button>
         <button
           type="submit"

@@ -1,6 +1,5 @@
 "use server";
 
-import { ErrorEntradaMedicamento, ErrorHorarioMedicamentoDuplicado, mensajeSeguroMedicamento } from "@/lib/medicamentos/duplicados";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/dal";
@@ -8,15 +7,12 @@ import * as perfilNucleo from "@/lib/perfil/nucleo";
 import * as familiaNucleo from "@/lib/familia/nucleo";
 import { rolSobre } from "@/lib/familia/perfil-activo";
 import { COLORES_PERFIL, type ColorPerfil } from "@/lib/familia/tipos";
-import * as medicamentosNucleo from "@/lib/medicamentos/nucleo";
 import * as turnosNucleo from "@/lib/turnos/nucleo";
 import { extraerNacimiento } from "@/lib/onboarding/extraer";
 import { leerEdad, leerPartesFecha, resolverNacimiento, type PartesFecha } from "@/lib/onboarding/nacimiento";
 import { fechaISOEnAR } from "@/lib/rutina/formato";
 import { MEDICIONES_EN_CASA, type MedicionesEnCasa } from "@/lib/perfil/tipos";
-import type { ConComida } from "@/lib/medicamentos/tipos";
-import { normalizarTomas } from "@/lib/medicamentos/formulario";
-import type { IndicacionComida } from "@/lib/medicamentos/comidas";
+import { altaDesdeFormulario } from "@/lib/medicamentos/alta-formulario";
 
 // Server Actions del onboarding conversacional nuevo — nunca lanzan (mismo
 // criterio que ../actions.ts), cada una atrapa lo que su función de
@@ -199,55 +195,19 @@ export async function guardarNacimientoAction(
 
 // --- Medicamentos (compartido por el tab de la persona y el de "vos") ----
 
-export type DatosMedicamentoConfirmado = {
-  nombre: string;
-  dosis: string | null;
-  unidad: string;
-  frecuencia: string | null;
-  tomas: { hora: string; conComida: ConComida; indicacion?: IndicacionComida | null }[];
-};
-
 /**
- * Guarda un medicamento ya confirmado — escritura DIRECTA a `medicamentos`
- * reales, del propio usuario (tab "Vos") o de la persona a cargo (`personaId`):
- * reutiliza `agregarMultiMomento`, la misma función que usa el resto de la
- * app, nunca se reimplementa la creación.
+ * Alta de un remedio desde el formulario de "Agregar medicamento" (el mismo
+ * widget de la app, dentro de la charla). `personaId` llega como campo oculto
+ * y se autoriza acá (`destinoDeEscritura`); el guardado es el de la app
+ * (`altaDesdeFormulario`), nunca se reimplementa.
  */
-export async function guardarMedicamentoPropioAction(datos: DatosMedicamentoConfirmado, personaId?: string): Promise<EstadoAccion> {
+export async function crearMedicamentoCharlaAction(_prev: EstadoAccion | { status: "idle" }, formData: FormData): Promise<EstadoAccion> {
   const usuario = await requireUser();
+  const personaId = String(formData.get("personaId") ?? "") || undefined;
   const destino = await destinoDeEscritura(usuario.id, personaId);
   if (!destino.ok) return { status: "error", message: destino.message };
-  const supabase = await createClient();
-
-  // Borde del sistema: las tomas vienen del cliente, se validan como `leerTomas`.
-  const nombre = typeof datos.nombre === "string" ? datos.nombre.trim() : "";
-  if (!nombre) return { status: "error", message: "Falta el nombre del remedio." };
-  const dosis = typeof datos.dosis === "string" ? datos.dosis.trim() : "";
-  const unidad = typeof datos.unidad === "string" ? datos.unidad.trim() : "";
-  let tomas: ReturnType<typeof normalizarTomas>;
-  try {
-    tomas = normalizarTomas(Array.isArray(datos.tomas) ? datos.tomas : []);
-  } catch (e) {
-    return { status: "error", message: mensajeSeguroMedicamento(e, "Revisá los horarios.") };
-  }
-  if (tomas.length === 0) return { status: "error", message: "Falta al menos un horario." };
-
-  try {
-    await medicamentosNucleo.agregarMultiMomento(supabase, destino.id, {
-      nombre,
-      dosis: dosis || null,
-      unidad: unidad || "mg",
-      tomas,
-      frecuencia: datos.frecuencia,
-    });
-  } catch (e) {
-    if (e instanceof ErrorHorarioMedicamentoDuplicado || e instanceof ErrorEntradaMedicamento) {
-      return { status: "error", message: e.message };
-    }
-    return errorAmigable("guardarMedicamentoPropioAction", e);
-  }
-
-  return { status: "success" };
+  const r = await altaDesdeFormulario(await createClient(), destino.id, formData);
+  return r.status === "error" ? r : { status: "success" };
 }
 
 // --- Salud (condiciones, alergias, turno, mediciones) -----------------------

@@ -7,19 +7,16 @@ import type { MedicionesEnCasa, UsoApp } from "@/lib/perfil/tipos";
 import { CLASES_COLOR } from "@/lib/familia/colores";
 import type { ColorPerfil } from "@/lib/familia/tipos";
 import { generarCodigoAccesoAction } from "@/app/cuidar/[elderId]/actions";
-import { MOMENTOS_SELECTOR } from "@/lib/medicamentos/comidas";
-import { momentoDelDia } from "@/lib/rutina/momento";
 import { fechaISOEnAR } from "@/lib/rutina/formato";
 import { VitaIcon } from "@/lib/vita-icons";
 import { FilaTurno } from "@/components/vita/fila-turno";
-import { ChipsMomento, PasoHora } from "@/components/vita/hora-momento";
 import { SelectorFechaRueda } from "@/components/vita/selector-fecha-rueda";
 import { AgregarSaludCharla } from "@/components/vita/agregar-salud";
+import { FormularioMedicamento } from "@/components/vita/formulario-medicamento";
 import { anioInicialRueda, nombreEscrito, textoFechaElegida } from "@/lib/onboarding/rueda-fecha";
 import {
   agregarItem,
   estadoVacio,
-  leerCantidadRemedios,
   marcarResultado,
   mezclarEstado,
   pendientesDeGuardar,
@@ -49,31 +46,14 @@ import {
   finalizarOnboardingAction,
   guardarAlergiasPropiasAction,
   guardarCondicionesPropiasAction,
-  guardarMedicamentoPropioAction,
+  crearMedicamentoCharlaAction,
   guardarMedicionesEnCasaAction,
   guardarNacimientoAction,
   guardarTurnoPropioAction,
   leerNacimientoAction,
   marcarUsoAmbosAction,
 } from "./actions";
-import {
-  BORRADOR_VACIO,
-  CHIPS_UNIDAD,
-  frecuenciaDeHoras,
-  MAX_HORAS_MED,
-  REMEDIOS_RAPIDOS,
-  siguienteHoraMed,
-  textoHoras,
-  textoVeces,
-  tomasDesdeHoras,
-  leerDosis,
-  horasDeRemedio,
-  lineaDeToma,
-  remediosVisibles,
-  tituloMed,
-  UNIDAD_POR_CHIP,
-  type BorradorMed,
-} from "./medicamento-guiado";
+import { horasDeRemedio, remediosVisibles } from "./medicamento-guiado";
 
 // Onboarding conversacional (camino único — ver pantallas/ingreso /Ingreso1-3.jpeg,
 // la referencia visual/de flujo).
@@ -93,11 +73,10 @@ import {
 // y para la persona a cargo (en tercera persona): ambas son perfiles reales.
 const ESPECIALIDADES = ["Clínico", "Cardiólogo", "Traumatólogo", "Oculista", "Otro"] as const;
 
-type PasoChips = "med" | "med-dosis" | "med-otro" | "turno" | "turno-otro" | "turno-spec" | "meas";
+type PasoChips = "med" | "med-otro" | "turno" | "turno-otro" | "turno-spec" | "meas";
 const OPCIONES_CHIPS: Record<PasoChips, readonly string[]> = {
   med: ["Sí", "No", "Saltear"],
-  "med-dosis": ["No sé / Saltear"],
-  "med-otro": ["Sí", "Listo", "Corregir"],
+  "med-otro": ["Sí", "Listo"],
   turno: ["Sí", "No", "Saltear"],
   "turno-otro": ["Sí", "No"],
   "turno-spec": ESPECIALIDADES,
@@ -106,7 +85,6 @@ const OPCIONES_CHIPS: Record<PasoChips, readonly string[]> = {
 
 type TurnoBorrador = { especialidad: string; fecha: string; hora: string; lugar: string | null };
 type RemedioResumen = { titulo: string; tomas: string[] };
-type ColaMeds = { total: number; previos: string[] };
 
 // Lo ya guardado, para la tarjeta de resumen del final.
 type ResumenPropio = { cond: string[]; alergias: string[]; meds: RemedioResumen[]; turnos: TurnoBorrador[]; meas: string | null };
@@ -146,11 +124,7 @@ type Vista =
   | { tipo: "edad-confirmar"; ctx: ContextoNacimiento; nac: Nacimiento }
   | { tipo: "consentimiento"; nombre: string; autorizado: boolean }
   // Remedios: cuál -> de cuánto -> horas (tarjeta) -> "¿Tomás otro?". "Listo" guarda todos.
-  | { tipo: "med-nombre" }
-  | { tipo: "med-dosis" }
-  | { tipo: "med-unidad"; numero: string }
-  | { tipo: "med-horas" }
-  | { tipo: "med-revision" }
+  | { tipo: "med-form"; n: number }
   | { tipo: "handoff-vos" }
   | { tipo: "multi"; paso: "cond" | "alergia" }
   | { tipo: "chips"; paso: PasoChips }
@@ -187,7 +161,7 @@ function armarPregunta(paso: PasoConversacion, quien: string | null): { textos: 
       };
     case "remedios":
       return {
-        textos: [q((n) => `¿${n} toma algún remedio todos los días?`, "¿Tomás algún remedio todos los días?")],
+        textos: [q((n) => `¿${n} toma algún remedio?`, "¿Tomás algún remedio?")],
         vista: { tipo: "chips", paso: "med" },
       };
     case "turnos":
@@ -269,9 +243,9 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const idRef = useRef(1);
-  const [borrador, setBorrador] = useState<BorradorMed>(BORRADOR_VACIO);
-  const [remedios, setRemedios] = useState<ItemLista<BorradorMed>[]>([]);
-  const [cola, setCola] = useState<ColaMeds | null>(null);
+  // Remedios guardados en esta ronda (para el cierre) y número de formulario.
+  const remediosRonda = useRef(0);
+  const formMed = useRef(0);
   const [turnos, setTurnos] = useState<ItemLista<TurnoBorrador>[]>([]);
   // El aviso de "contar pastillas por foto" se dice una sola vez por recorrido.
   const avisoPastillasDicho = useRef(false);
@@ -502,145 +476,48 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   }
 
   // ---- Remedios (persona o "vos") -------------------------------------------
-  // "Sí" -> cuál (botones, texto o una lista separada por comas) -> de cuánto
-  // -> horas, de un toque -> "¿Tomás otro?". "Listo" guarda todos; "Corregir"
-  // abre la lista para quitar o agregar.
-
-  function empezarRemedios() {
-    preguntarNombreRemedio();
-  }
-
-  function preguntarNombreRemedio() {
-    setBorrador(BORRADOR_VACIO);
-    decir(q((n) => `¿Cuál toma ${n}? Tocá uno o escribilo.`, "¿Cuál? Tocá uno o escribilo."));
-    setVista({ tipo: "med-nombre" });
-  }
-
-  // Sigue con el próximo de una lista dicha de una vez ("Losartán, Metformina").
-  function pedirRemedio(c: ColaMeds, indice: number) {
-    const previo = c.previos[indice];
-    if (!previo) return preguntarNombreRemedio();
-    setBorrador({ ...BORRADOR_VACIO, nombre: previo });
-    decir(`¿De cuánto es el ${previo}? Por ejemplo, 50 mg.`);
-    setVista({ tipo: "med-dosis" });
-  }
-
-  function responderNombreMed(texto: string, audioSeg?: number) {
-    agregarBurbujaUsuario(texto, audioSeg);
-    const lectura = leerCantidadRemedios(texto);
-    if (lectura.tipo !== "ilegible" && lectura.tipo !== "cantidad" && lectura.nombres.length > 1) {
-      const c: ColaMeds = { total: remedios.length + lectura.nombres.length, previos: [...Array<string>(remedios.length).fill(""), ...lectura.nombres] };
-      setCola(c);
-      pedirRemedio(c, remedios.length);
-      return;
-    }
-    const t = texto.trim();
-    const nombre = t.charAt(0).toUpperCase() + t.slice(1);
-    setBorrador((b) => ({ ...b, nombre }));
-    decir(`¿De cuánto es el ${nombre}? Por ejemplo, 50 mg.`);
-    setVista({ tipo: "med-dosis" });
-  }
-
-  // La pregunta va dentro de la tarjeta de horas.
-  function preguntarHoras() {
-    setVista({ tipo: "med-horas" });
-  }
-
-  function responderDosisMed(texto: string, audioSeg?: number) {
-    agregarBurbujaUsuario(texto, audioSeg);
-    const lectura = leerDosis(texto);
-    if (lectura.tipo === "ilegible") {
-      decir("No la entendí. Escribime la cantidad con la unidad, por ejemplo 50 mg, o tocá \"No sé\".");
-      return;
-    }
-    if (lectura.tipo === "sin-unidad") {
-      decir(`¿${lectura.numero} mg?`);
-      setVista({ tipo: "med-unidad", numero: lectura.numero });
-      return;
-    }
-    setBorrador((b) => ({ ...b, dosis: lectura.valor, unidad: lectura.unidad }));
-    preguntarHoras();
-  }
-
-  function responderUnidadMed(numero: string, chip: string) {
-    agregarBurbujaUsuario(chip);
-    setBorrador((b) => ({ ...b, dosis: numero, unidad: UNIDAD_POR_CHIP[chip] ?? "mg" }));
-    preguntarHoras();
-  }
-
-  function responderHorasMed(horas: string[]) {
-    agregarBurbujaUsuario(textoHoras(horas));
-    const nueva = agregarItem(remedios, nuevoId(), { ...borrador, frecuencia: frecuenciaDeHoras(horas), tomas: tomasDesdeHoras(horas) });
-    setRemedios(nueva);
-    if (cola && nueva.length < cola.total) {
-      pedirRemedio(cola, nueva.length);
-      return;
-    }
-    setCola(null);
-    decir(q((n) => `Anotado. ¿${n} toma otro?`, "Anotado. ¿Tomás otro?"));
-    setVista({ tipo: "chips", paso: "med-otro" });
-  }
+  // "Sí" -> el formulario de "Agregar medicamento" de la app, dentro de la
+  // charla (cada remedio se guarda al tocar Guardar) -> "¿Tomás otro?".
 
   const etiquetaPara = esPersona ? nombrePersona ?? "la persona que cuidás" : "vos";
 
-  function agregarOtroRemedio() {
-    agregarBurbujaUsuario("Agregar otro");
-    preguntarNombreRemedio();
-  }
-
-  // Un doble toque en "Guardar" no puede crear los remedios dos veces.
-  const guardandoMed = useRef(false);
-
-  async function guardarTodosRemedios(desdeRevision = true) {
-    if (guardandoMed.current) return;
+  function empezarRemedios(texto?: string) {
     if (esPersona && !personaId) {
       toast.error("No encontramos el perfil de la persona. Recargá la página.");
       return;
     }
-    guardandoMed.current = true;
-    setEscribiendo(true);
-    let lista = remedios;
-    const nuevos: RemedioResumen[] = [];
-    for (const item of pendientesDeGuardar(lista)) {
-      const b = item.datos;
-      const r = await guardarMedicamentoPropioAction(
-        {
-          nombre: b.nombre,
-          dosis: b.dosis,
-          unidad: b.unidad,
-          frecuencia: b.frecuencia || null,
-          tomas: b.tomas.map((t) => ({ hora: t.hora, conComida: t.conComida, indicacion: t.indicacion })),
-        },
-        esPersona ? (personaId as string) : undefined
-      ).catch(() => ({ status: "error", message: "revisá tu conexión e intentá de nuevo" }) as const);
-      lista = marcarResultado(lista, item.id, r.status === "success" ? { ok: true } : { ok: false, error: r.message });
-      if (r.status === "success") nuevos.push({ titulo: tituloMed(b), tomas: b.tomas.map(lineaDeToma) });
-    }
-    setRemedios(lista);
-    setEscribiendo(false);
-    guardandoMed.current = false;
+    formMed.current += 1;
+    decir(texto ?? q((n) => `Cargá el remedio de ${n} acá abajo, igual que en la app.`, "Cargalo acá abajo, igual que en la app."));
+    setVista({ tipo: "med-form", n: formMed.current });
+  }
 
-    if (nuevos.length > 0) {
-      setHayAvance(true);
-      setResumen((r) => ({ ...r, meds: [...r.meds, ...nuevos] }));
-    }
-    const fallaron = lista.filter((i) => !i.guardado);
-    if (fallaron.length > 0) {
-      // Nada se descarta en silencio: los que fallaron quedan en la lista con su error para reintentar o quitar.
-      toast.error(`No se pudo guardar: ${fallaron.map((i) => i.datos.nombre).join(", ")}.`);
-      setVista({ tipo: "med-revision" });
-      return;
-    }
-    agregarTarjeta(<TarjetaRevisionRemedios items={lista} etiquetaPara={etiquetaPara} congelada />);
-    if (desdeRevision) agregarBurbujaUsuario(lista.length > 0 ? "Guardar todo" : "Seguir sin remedios");
-    if (lista.length > 0 && !avisoPastillasDicho.current) {
+  function remedioGuardado(fd: FormData) {
+    const nombre = String(fd.get("nombre") ?? "").trim();
+    const dosis = String(fd.get("dosis") ?? "").trim();
+    const titulo = dosis ? `${nombre} ${dosis} ${String(fd.get("unidad") ?? "")}`.trim() : nombre;
+    const horas = fd.getAll("tomaHora").map(String);
+    agregarBurbujaUsuario(horas.length > 0 ? `${titulo} · ${horas.join(", ")}` : titulo);
+    remediosRonda.current += 1;
+    setHayAvance(true);
+    setResumen((r) => ({ ...r, meds: [...r.meds, { titulo, tomas: horas }] }));
+    decir(q((n) => `Anotado. ¿${n} toma otro?`, "Anotado. ¿Tomás otro?"));
+    setVista({ tipo: "chips", paso: "med-otro" });
+  }
+
+  function cancelarRemedio() {
+    agregarBurbujaUsuario(remediosRonda.current > 0 ? "No, listo" : "Mejor después");
+    terminarRemedios();
+  }
+
+  function terminarRemedios() {
+    const hubo = remediosRonda.current > 0;
+    remediosRonda.current = 0;
+    if (hubo && !avisoPastillasDicho.current) {
       avisoPastillasDicho.current = true;
       decir("Si querés llevar la cuenta de cuántas pastillas quedan, después lo podés hacer desde Mis medicamentos: le sacás una foto al blister.");
     }
     actualizarEstado(clave, { remediosRespondido: true });
-    setRemedios([]);
-    setCola(null);
-    avanzar(clave, [lista.length > 0 ? "Anotado." : "Dale."]);
+    avanzar(clave, [hubo ? "Anotado." : "Dale."]);
   }
 
   async function irAVosAhora() {
@@ -655,9 +532,8 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   function pasarAVos(texto = "¡Genial! Ahora vos.") {
     setTabActiva("vos");
     setResumen(RESUMEN_VACIO);
-    setRemedios([]);
+    remediosRonda.current = 0;
     setTurnos([]);
-    setCola(null);
     decir(texto);
     avanzar("vos");
   }
@@ -774,17 +650,9 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
           avanzar(clave, [valor === "Saltear" ? "Perfecto." : "Buenísimo."]);
         }
         break;
-      case "med-dosis":
-        // "No sé / Saltear": el remedio queda sin dosis.
-        setBorrador((b) => ({ ...b, dosis: null, unidad: "mg" }));
-        preguntarHoras();
-        break;
       case "med-otro":
-        if (valor === "Sí") preguntarNombreRemedio();
-        else if (valor === "Corregir") {
-          decir("Podés quitar alguno o agregar otro antes de guardar:");
-          setVista({ tipo: "med-revision" });
-        } else void guardarTodosRemedios(false);
+        if (valor === "Sí") empezarRemedios("Cargá el otro acá abajo.");
+        else terminarRemedios();
         break;
       case "turno":
         if (valor === "Sí") {
@@ -955,8 +823,6 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   function enviarDesdeCampo(texto: string, audioSeg?: number) {
     if (vista.tipo === "nombre") responderNombre(vista.relacion, texto, audioSeg);
     else if (vista.tipo === "nacimiento") void responderNacimiento(vista, texto, audioSeg);
-    else if (vista.tipo === "med-nombre") responderNombreMed(texto, audioSeg);
-    else if (vista.tipo === "med-dosis") responderDosisMed(texto, audioSeg);
     else if (vista.tipo === "turno-spec-texto") responderEspecialidad(texto);
     else if (vista.tipo === "turno-lugar") agregarTurnoALista(vista, texto);
   }
@@ -1059,42 +925,16 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
           </div>
         )}
 
-        {!escribiendo && vista.tipo === "med-nombre" && (
-          <div className="flex flex-wrap gap-1.5 pl-[46px]">
-            {REMEDIOS_RAPIDOS.map((c) => (
-              <ChipBoton key={c} texto={c} onClick={() => responderNombreMed(c)} />
-            ))}
-          </div>
-        )}
-
-        {!escribiendo && vista.tipo === "med-dosis" && (
-          <div className="flex flex-wrap gap-1.5 pl-[46px]">
-            <ChipBoton texto="No sé / Saltear" onClick={() => responderChip("med-dosis", "No sé / Saltear")} />
-          </div>
-        )}
-
-        {!escribiendo && vista.tipo === "med-unidad" && (
-          <div className="flex flex-wrap gap-1.5 pl-[46px]">
-            {CHIPS_UNIDAD.map((c) => (
-              <ChipBoton key={c} texto={c} onClick={() => responderUnidadMed(vista.numero, c)} />
-            ))}
-          </div>
-        )}
-
-        {!escribiendo && vista.tipo === "med-horas" && (
+        {!escribiendo && vista.tipo === "med-form" && (
           <div className="pl-[46px]">
-            <TarjetaHorasMed onListo={responderHorasMed} />
-          </div>
-        )}
-
-        {!escribiendo && vista.tipo === "med-revision" && (
-          <div className="pl-[46px]">
-            <TarjetaRevisionRemedios
-              items={remedios}
-              etiquetaPara={etiquetaPara}
-              onQuitar={(id) => setRemedios((prev) => quitarItem(prev, id))}
-              onAgregarOtro={agregarOtroRemedio}
-              onGuardar={() => void guardarTodosRemedios()}
+            <FormularioMedicamento
+              key={vista.n}
+              accion={crearMedicamentoCharlaAction}
+              enCharla
+              etiquetaGuardar={esPersona && nombrePersona ? `Guardar remedio de ${nombrePersona}` : "Guardar remedio"}
+              camposOcultos={esPersona && personaId ? { personaId } : undefined}
+              onExito={remedioGuardado}
+              onCancelar={cancelarRemedio}
             />
           </div>
         )}
@@ -1203,10 +1043,6 @@ function placeholderDelPaso(vista: Vista): string | null {
       return "Nombre";
     case "nacimiento":
       return "O escribila: 12/3/1950";
-    case "med-nombre":
-      return "Ej: Losartán";
-    case "med-dosis":
-      return "Ej: 50 mg";
     case "turno-spec-texto":
       return "Ej: Dermatólogo";
     case "turno-lugar":
@@ -1308,75 +1144,6 @@ function MarcaCongelada({ texto }: { texto: string }) {
 
 // Las horas del remedio, todo dentro de la tarjeta: momento del día, hora con
 // − / + y más horarios. Cuántos haya es cuántas veces por día lo toma.
-function TarjetaHorasMed({ onListo }: { onListo: (horas: string[]) => void }) {
-  const [horas, setHoras] = useState<string[]>([MOMENTOS_SELECTOR[0].hora]);
-  const [activa, setActiva] = useState(0);
-  const raiz = useRef<HTMLDivElement>(null);
-  // La tarjeta crece al sumar horarios: "Listo" no puede quedar tapado por la barra de abajo.
-  useEffect(() => {
-    raiz.current?.scrollIntoView({ block: "end" });
-  }, [horas.length]);
-
-  const hora = horas[activa];
-  const momento = momentoDelDia(hora);
-  const repetidas = new Set(horas).size !== horas.length;
-  const cambiar = (nueva: string) => setHoras((h) => h.map((x, i) => (i === activa ? nueva : x)));
-
-  function agregar() {
-    setHoras((h) => [...h, siguienteHoraMed(h)]);
-    setActiva(horas.length);
-  }
-
-  function quitar(i: number) {
-    setHoras((h) => h.filter((_, k) => k !== i));
-    setActiva((a) => (a >= i && a > 0 ? a - 1 : a));
-  }
-
-  return (
-    <div ref={raiz} className="flex flex-col rounded-[20px] bg-card p-3.5 shadow-card">
-      <div className="font-heading text-[18px] font-extrabold tracking-[-0.02em]">¿A qué hora?</div>
-
-      {horas.length > 1 && (
-        <div className="mt-2.5 flex flex-wrap gap-1.5">
-          {horas.map((h, i) => (
-            <span key={i} className={cn("inline-flex items-center rounded-full text-[13px] font-extrabold tabular-nums", i === activa ? "bg-primary text-primary-foreground" : "bg-secondary text-slate-brand")}>
-              <button type="button" aria-pressed={i === activa} onClick={() => setActiva(i)} className="py-1.5 pl-3 pr-1">
-                {h}
-              </button>
-              <button type="button" aria-label={`Quitar las ${h}`} onClick={() => quitar(i)} className="py-1.5 pl-1 pr-2.5">
-                <VitaIcon name="close" size={11} strokeWidth={3} />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-
-      <div className="eyebrow mb-2 mt-3.5 text-subtle">Momento del día</div>
-      <ChipsMomento momento={momento} onElegir={(_, horaSugerida) => cambiar(horaSugerida)} compacto />
-
-      <div className="eyebrow mb-2 mt-3.5 text-subtle">Hora</div>
-      <PasoHora hora={hora} onCambio={cambiar} compacto />
-
-      {horas.length < MAX_HORAS_MED && (
-        <button type="button" onClick={agregar} className="mt-2.5 flex items-center justify-center gap-1.5 rounded-[14px] border-[1.5px] border-dashed border-primary/45 py-2.5 text-[13px] font-extrabold text-teal-deep active:scale-[0.98] motion-reduce:transform-none">
-          <VitaIcon name="plus" size={13} strokeWidth={2.8} />
-          Agregar otro horario
-        </button>
-      )}
-
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <span className={cn("text-[12.5px] font-semibold", repetidas ? "text-destructive" : "text-subtle")} aria-live="polite">
-          {repetidas ? "Hay dos a la misma hora" : textoVeces(horas.length)}
-        </span>
-        <button type="button" disabled={repetidas} onClick={() => onListo([...horas].sort())} className="rounded-full bg-primary px-6 py-2.5 text-[13.5px] font-extrabold text-primary-foreground shadow-cta-sm disabled:bg-secondary disabled:text-subtle disabled:shadow-none">
-          Listo
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// Los botones chicos de una fila de lista (Quitar).
 function BotonQuitar({ onClick, etiqueta }: { onClick: () => void; etiqueta: string }) {
   return (
     <button
@@ -1390,64 +1157,6 @@ function BotonQuitar({ onClick, etiqueta }: { onClick: () => void; etiqueta: str
   );
 }
 
-// Revisión de TODOS los remedios antes de guardar: cada uno es su propia fila,
-// se puede quitar uno (los guardados no) o agregar otro. Los que no se pudieron
-// guardar quedan acá con su error.
-function TarjetaRevisionRemedios({
-  items,
-  etiquetaPara,
-  onQuitar,
-  onAgregarOtro,
-  onGuardar,
-  congelada,
-}: {
-  items: ItemLista<BorradorMed>[];
-  etiquetaPara: string;
-  onQuitar?: (id: string) => void;
-  onAgregarOtro?: () => void;
-  onGuardar?: () => void;
-  congelada?: boolean;
-}) {
-  return (
-    <div className="flex flex-col gap-3 rounded-[20px] bg-card p-3.5 shadow-card">
-      <div className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-        Remedios de {etiquetaPara} · {items.length}
-      </div>
-      {items.length === 0 && <p className="text-[13px] text-subtle">No quedó ningún remedio en la lista.</p>}
-      <div className="flex flex-col gap-2">
-        {items.map((it) => (
-          <div key={it.id} className="flex items-start gap-2 rounded-[var(--radius-item)] bg-secondary p-3">
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="break-words font-heading text-[15px] font-extrabold leading-snug">{tituloMed(it.datos)}</div>
-              {it.datos.tomas.map((t) => (
-                <div key={t.hora} className="break-words text-[12.5px] font-semibold text-slate-brand">
-                  {lineaDeToma(t)}
-                </div>
-              ))}
-              {it.error && <div className="break-words text-[12px] font-bold text-destructive">No se pudo guardar: {it.error}</div>}
-            </div>
-            {!congelada && !it.guardado && onQuitar && <BotonQuitar onClick={() => onQuitar(it.id)} etiqueta={it.datos.nombre} />}
-            {it.guardado && <MarcaCongelada texto="Guardado" />}
-          </div>
-        ))}
-      </div>
-      {congelada ? (
-        <MarcaCongelada texto={items.length > 0 ? "Guardados" : "Sin remedios"} />
-      ) : (
-        <div className="flex gap-2">
-          <button type="button" onClick={onAgregarOtro} className="flex-1 rounded-full bg-secondary py-2.5 text-[12.5px] font-semibold">
-            Agregar otro
-          </button>
-          <button type="button" onClick={onGuardar} className="flex-1 rounded-full bg-primary py-2.5 text-[12.5px] font-bold text-primary-foreground">
-            {items.length === 0 ? "Seguir sin remedios" : items.length === 1 ? "Guardar" : "Guardar todo"}
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// Lo mismo para los turnos: una fila por turno (ver FilaTurno), nada se pierde en silencio.
 function TarjetaRevisionTurnos({
   items,
   etiquetaPara,
