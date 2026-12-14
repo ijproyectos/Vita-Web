@@ -13,6 +13,8 @@ import { fechaISOEnAR } from "@/lib/rutina/formato";
 import { VitaIcon } from "@/lib/vita-icons";
 import { FilaTurno } from "@/components/vita/fila-turno";
 import { ChipsMomento, PasoHora } from "@/components/vita/hora-momento";
+import { SelectorFechaRueda } from "@/components/vita/selector-fecha-rueda";
+import { anioInicialRueda, nombreEscrito, textoFechaElegida } from "@/lib/onboarding/rueda-fecha";
 import {
   agregarItem,
   estadoVacio,
@@ -43,7 +45,6 @@ import {
 import { Burbuja, CampoEntrada, ChipBoton, ChipsMulti, EncabezadoConversar, PuntosEscribiendo, TarjetaCodigoCompartir, type Mensaje } from "./componentes";
 import {
   crearPerfilFamiliarAction,
-  extraerNombreNacimientoAction,
   finalizarOnboardingAction,
   guardarAlergiasPropiasAction,
   guardarCondicionesPropiasAction,
@@ -139,7 +140,8 @@ type MotivoNacimiento = "nada" | "solo-anio" | "solo-edad" | "invalido";
 
 type Vista =
   | { tipo: "relacion" }
-  | { tipo: "nombre-edad"; relacion: string }
+  // Nombre de la persona a cargo (texto); la fecha se pide después con la rueda.
+  | { tipo: "nombre"; relacion: string }
   | { tipo: "nombre-edad-manual"; relacion: string; nombreSugerido: string; nacimientoSugerido: string }
   // Fecha de nacimiento (o edad): se pregunta, se completa UNA vez si falta algo y se sigue.
   | { tipo: "nacimiento"; ctx: ContextoNacimiento; partes: PartesFecha; edad: number | null; motivo: MotivoNacimiento; insistio: boolean }
@@ -172,7 +174,7 @@ function armarPregunta(paso: PasoConversacion, quien: string | null): { textos: 
   switch (paso) {
     case "nacimiento":
       return {
-        textos: ["¿Cuándo naciste? Escribime la fecha, por ejemplo 12/3/1950. Si preferís no decirla, salteá."],
+        textos: ["¿Cuándo naciste? Elegí la fecha abajo o escribila. Si preferís no decirla, salteá."],
         vista: { tipo: "nacimiento", ctx: { quien: "vos" }, partes: PARTES_VACIAS, edad: null, motivo: "nada", insistio: false },
       };
     case "condiciones":
@@ -229,14 +231,14 @@ function armarArranque(usoApp: UsoApp, estadoVos: EstadoPersona): { mensajes: Me
 function pedidoDeDetalle(ctx: ContextoNacimiento, nac: Nacimiento): string {
   const sujeto = ctx.quien === "persona" ? ctx.nombre : "vos";
   if (nac.tipo === "solo-anio") {
-    return `Nació en ${nac.anio}. ¿Sabés el día y el mes? Por ejemplo 12/3. Si no, tocá "No sé el día".`;
+    return `Nació en ${nac.anio}. ¿Sabés el día y el mes? Elegilos abajo. Si no, tocá "No sé el día".`;
   }
   if (nac.tipo === "solo-edad") {
     return ctx.quien === "persona"
       ? `¿Sabés la fecha de nacimiento de ${ctx.nombre}? Así le puedo avisar el día de su cumpleaños. Si solo sabés la edad, tocá "Solo sé la edad".`
       : `¿Sabés tu fecha de nacimiento? Así te puedo saludar el día de tu cumpleaños. Si solo sabés la edad, tocá "Solo sé la edad".`;
   }
-  return `No llegué a leer la fecha${ctx.quien === "persona" ? ` de ${sujeto}` : ""}. Probá con día/mes/año, por ejemplo 12/3/1950, o tocá Saltear.`;
+  return `No llegué a leer la fecha${ctx.quien === "persona" ? ` de ${sujeto}` : ""}. Elegila abajo o escribila como día/mes/año, por ejemplo 12/3/1950. Si no, tocá Saltear.`;
 }
 
 function etiquetaSaltearNacimiento(motivo: MotivoNacimiento): string {
@@ -340,31 +342,37 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
 
   function elegirRelacion(relacion: string) {
     agregarBurbujaUsuario(relacion);
-    agregarBurbujaVita(`¿Cómo se llama ${articuloRelacion(relacion)} y cuándo nació? Si no sabés la fecha, decime la edad.`);
-    setVista({ tipo: "nombre-edad", relacion });
+    agregarBurbujaVita(`¿Cómo se llama ${articuloRelacion(relacion)}?`);
+    setVista({ tipo: "nombre", relacion });
   }
 
   // ---- Paso "nombre + nacimiento" -------------------------------------------
 
-  async function responderNombreNacimiento(relacion: string, texto: string, audioSeg?: number) {
+  // El nombre se lee sin IA (instantáneo). Si junto al nombre vino la fecha o
+  // la edad ("Elsa, 12/3/1950"), se usa; si no, se pide con la rueda.
+  function responderNombre(relacion: string, texto: string, audioSeg?: number) {
     agregarBurbujaUsuario(texto, audioSeg);
-    setEscribiendo(true);
-
-    const resultado = await extraerNombreNacimientoAction(texto, relacion).catch(
-      () => ({ status: "error", message: "revisá tu conexión e intentá de nuevo" }) as const
-    );
-    setEscribiendo(false);
-
-    if (resultado.status === "error") {
-      // Lo que ya vino escrito (una fecha, una edad) se conserva para el formulario.
-      const hoy = fechaISOEnAR();
-      const leido = resolverNacimiento(leerPartesFecha(texto, hoy), leerEdad(texto), hoy);
-      agregarBurbujaVita("No llegué a entender bien el nombre — ¿me lo escribís tal cual, por las dudas?");
-      setVista({ tipo: "nombre-edad-manual", relacion, nombreSugerido: "", nacimientoSugerido: textoDeNacimiento(leido) });
+    const nombre = nombreEscrito(texto);
+    if (!nombre) {
+      decir(`¿Me escribís el nombre de ${articuloRelacion(relacion)}?`);
       return;
     }
+    const ctx: ContextoNacimiento = { quien: "persona", relacion, nombre };
+    const hoy = fechaISOEnAR();
+    const partes = leerPartesFecha(texto, hoy);
+    const edad = leerEdad(texto);
+    if (partes.dia !== null || partes.mes !== null || partes.anio !== null || edad !== null) {
+      void decidirNacimiento(ctx, partes, edad, false);
+      return;
+    }
+    decir(`¿Cuándo nació ${nombre}? Elegí la fecha abajo o escribila. Si no la sabés, decime la edad.`);
+    setVista({ tipo: "nacimiento", ctx, partes: PARTES_VACIAS, edad: null, motivo: "nada", insistio: false });
+  }
 
-    await decidirNacimiento({ quien: "persona", relacion, nombre: resultado.nombre }, resultado.partes, resultado.edad, false);
+  // La rueda devuelve una fecha completa: se cierra sin volver a preguntar.
+  function elegirFechaRueda(v: Extract<Vista, { tipo: "nacimiento" }>, dia: number, mes: number, anio: number) {
+    agregarBurbujaUsuario(textoFechaElegida(dia, mes, anio));
+    void decidirNacimiento(v.ctx, { dia, mes, anio }, null, true);
   }
 
   // Formulario manual (cuando falló la lectura o la creación): nombre + fecha/edad en texto.
@@ -956,7 +964,7 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   const placeholderCampo = escribiendo ? null : placeholderDelPaso(vista);
 
   function enviarDesdeCampo(texto: string, audioSeg?: number) {
-    if (vista.tipo === "nombre-edad") void responderNombreNacimiento(vista.relacion, texto, audioSeg);
+    if (vista.tipo === "nombre") responderNombre(vista.relacion, texto, audioSeg);
     else if (vista.tipo === "nacimiento") void responderNacimiento(vista, texto, audioSeg);
     else if (vista.tipo === "med-nombre") responderNombreMed(texto, audioSeg);
     else if (vista.tipo === "med-dosis") responderDosisMed(texto, audioSeg);
@@ -1008,8 +1016,26 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
         )}
 
         {!escribiendo && vista.tipo === "nacimiento" && (
-          <div className="flex flex-wrap gap-1.5 pl-[46px]">
-            <ChipBoton texto={etiquetaSaltearNacimiento(vista.motivo)} onClick={() => void saltearNacimiento(vista)} />
+          <div className="flex flex-col gap-2 pl-[46px]">
+            <SelectorFechaRueda
+              // Remonta si cambia lo que ya se sabe (ej. después de "solo el año").
+              key={`${vista.motivo}-${vista.partes.anio}-${vista.edad}`}
+              anioActual={Number(fechaISOEnAR().slice(0, 4))}
+              inicial={{
+                dia: vista.partes.dia ?? 1,
+                mes: vista.partes.mes ?? 1,
+                anio: anioInicialRueda({
+                  anio: vista.partes.anio,
+                  edad: vista.edad,
+                  anioActual: Number(fechaISOEnAR().slice(0, 4)),
+                  esOtraPersona: vista.ctx.quien === "persona",
+                }),
+              }}
+              onConfirmar={(d, m, a) => elegirFechaRueda(vista, d, m, a)}
+            />
+            <div className="flex flex-wrap gap-1.5">
+              <ChipBoton texto={etiquetaSaltearNacimiento(vista.motivo)} onClick={() => void saltearNacimiento(vista)} />
+            </div>
           </div>
         )}
 
@@ -1183,10 +1209,10 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
 
 function placeholderDelPaso(vista: Vista): string | null {
   switch (vista.tipo) {
-    case "nombre-edad":
-      return "Nombre y fecha de nacimiento…";
+    case "nombre":
+      return "Nombre";
     case "nacimiento":
-      return "Ej: 12/3/1950";
+      return "O escribila: 12/3/1950";
     case "med-nombre":
       return "Ej: Losartán";
     case "med-dosis":

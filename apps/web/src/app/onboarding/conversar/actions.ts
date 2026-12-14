@@ -10,8 +10,8 @@ import { rolSobre } from "@/lib/familia/perfil-activo";
 import { COLORES_PERFIL, type ColorPerfil } from "@/lib/familia/tipos";
 import * as medicamentosNucleo from "@/lib/medicamentos/nucleo";
 import * as turnosNucleo from "@/lib/turnos/nucleo";
-import { extraerNacimiento, extraerNombreNacimiento } from "@/lib/onboarding/extraer";
-import { combinarPartes, leerEdad, leerPartesFecha, resolverNacimiento, type PartesFecha } from "@/lib/onboarding/nacimiento";
+import { extraerNacimiento } from "@/lib/onboarding/extraer";
+import { leerEdad, leerPartesFecha, resolverNacimiento, type PartesFecha } from "@/lib/onboarding/nacimiento";
 import { fechaISOEnAR } from "@/lib/rutina/formato";
 import { MEDICIONES_EN_CASA, type MedicionesEnCasa } from "@/lib/perfil/tipos";
 import type { ConComida } from "@/lib/medicamentos/tipos";
@@ -24,42 +24,9 @@ import type { IndicacionComida } from "@/lib/medicamentos/comidas";
 
 export type EstadoAccion = { status: "success" } | { status: "error"; message: string };
 
-// --- Paso "persona": relación + nombre/edad -------------------------------
-
-export type ResultadoExtraerNombreNacimiento =
-  | { status: "success"; nombre: string; partes: PartesFecha; edad: number | null }
-  | { status: "error"; message: string };
-
-/**
- * Extrae nombre + nacimiento (fecha, año o edad) de la respuesta en texto
- * libre (ya tipeada, ya transcripta de audio). Lo que dice el lector
- * determinista ("12/3/1950") manda sobre el modelo. No crea nada: la UI valida
- * (`resolverNacimiento`) y recién después llama a `crearPerfilFamiliarAction`.
- * Si la extracción falla o no reconoce un nombre, la UI cae a un mini-form
- * manual en vez de perder lo que la persona dijo.
- */
-export async function extraerNombreNacimientoAction(texto: string, relacion: string): Promise<ResultadoExtraerNombreNacimiento> {
-  const usuario = await requireUser();
-  if (typeof texto !== "string") return { status: "error", message: "Texto inválido." };
-  const resultado = await extraerNombreNacimiento(usuario.id, texto, typeof relacion === "string" ? relacion : "");
-
-  if (!resultado.ok) {
-    return { status: "error", message: resultado.error };
-  }
-  if (!resultado.datos.nombre) {
-    return { status: "error", message: "No pudimos reconocer un nombre en lo que escribiste." };
-  }
-
-  const hoy = fechaISOEnAR();
-  const directas = leerPartesFecha(texto, hoy);
-  const { nombre, edad, dia, mes, anio } = resultado.datos;
-  return {
-    status: "success",
-    nombre,
-    partes: combinarPartes({ dia, mes, anio }, directas),
-    edad: leerEdad(texto) ?? edad,
-  };
-}
+// --- Nacimiento ------------------------------------------------------------
+// (El nombre de la persona a cargo ya no pasa por el modelo: se lee en el
+// cliente con nombreEscrito y la fecha se elige con la rueda.)
 
 export type ResultadoLeerNacimiento = { status: "success"; partes: PartesFecha; edad: number | null } | { status: "error"; message: string };
 
