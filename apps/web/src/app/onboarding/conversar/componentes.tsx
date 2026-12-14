@@ -101,53 +101,6 @@ export function ChipBoton({ texto, onClick, disabled }: { texto: string; onClick
  * se tildan, las "solas" (Ninguna / Saltear) responden de una, y "Listo"
  * aparece cuando hay algo tildado. Mismo comportamiento que `MULTI` del diseño.
  */
-export function ChipsMulti({
-  opciones,
-  solas,
-  seleccion,
-  onToggle,
-  onSola,
-  onListo,
-}: {
-  opciones: readonly string[];
-  solas: readonly string[];
-  seleccion: string[];
-  onToggle: (opcion: string) => void;
-  onSola: (opcion: string) => void;
-  onListo: () => void;
-}) {
-  return (
-    <div className="flex flex-wrap gap-[7px] pl-[46px]">
-      {opciones.map((o) => {
-        const sel = seleccion.includes(o);
-        return (
-          <button
-            key={o}
-            type="button"
-            aria-pressed={sel}
-            onClick={() => onToggle(o)}
-            className={cn(
-              "rounded-full border px-[15px] py-2.5 text-[13.5px] font-bold transition-colors",
-              sel ? "border-primary bg-primary text-primary-foreground" : "border-teal-line bg-card text-teal-deep"
-            )}
-          >
-            {sel ? "✓ " : ""}
-            {o}
-          </button>
-        );
-      })}
-      {solas.map((o) => (
-        <ChipBoton key={o} texto={o} onClick={() => onSola(o)} />
-      ))}
-      {seleccion.length > 0 && (
-        <button type="button" onClick={onListo} className="rounded-full border border-ink bg-ink px-[15px] py-2.5 text-[13.5px] font-bold text-background">
-          Listo →
-        </button>
-      )}
-    </div>
-  );
-}
-
 type EstadoTab = "activo" | "inactivo" | "completo";
 
 // "Vos" siempre es teal (el color de marca); la persona cuidada usa el color

@@ -14,6 +14,7 @@ import { VitaIcon } from "@/lib/vita-icons";
 import { FilaTurno } from "@/components/vita/fila-turno";
 import { ChipsMomento, PasoHora } from "@/components/vita/hora-momento";
 import { SelectorFechaRueda } from "@/components/vita/selector-fecha-rueda";
+import { AgregarSaludCharla } from "@/components/vita/agregar-salud";
 import { anioInicialRueda, nombreEscrito, textoFechaElegida } from "@/lib/onboarding/rueda-fecha";
 import {
   agregarItem,
@@ -42,7 +43,7 @@ import {
   type Nacimiento,
   type PartesFecha,
 } from "@/lib/onboarding/nacimiento";
-import { Burbuja, CampoEntrada, ChipBoton, ChipsMulti, EncabezadoConversar, PuntosEscribiendo, TarjetaCodigoCompartir, type Mensaje } from "./componentes";
+import { Burbuja, CampoEntrada, ChipBoton, EncabezadoConversar, PuntosEscribiendo, TarjetaCodigoCompartir, type Mensaje } from "./componentes";
 import {
   crearPerfilFamiliarAction,
   finalizarOnboardingAction,
@@ -90,9 +91,6 @@ import {
 
 // Pasos de salud (V7 `chipsFor`). Se preguntan igual para quien está logueada
 // y para la persona a cargo (en tercera persona): ambas son perfiles reales.
-const OPC_CONDICIONES = ["Diabetes", "Hipertensión", "Hipotiroidismo", "Otra"] as const;
-const OPC_ALERGIAS = ["Penicilina", "Aspirina", "Lactosa", "Otra"] as const;
-const OPC_SOLAS = ["Ninguna", "Saltear"] as const;
 const ESPECIALIDADES = ["Clínico", "Cardiólogo", "Traumatólogo", "Oculista", "Otro"] as const;
 
 type PasoChips = "med" | "med-dosis" | "med-otro" | "turno" | "turno-otro" | "turno-spec" | "meas";
@@ -154,7 +152,7 @@ type Vista =
   | { tipo: "med-horas" }
   | { tipo: "med-revision" }
   | { tipo: "handoff-vos" }
-  | { tipo: "multi"; paso: "cond" | "alergia"; seleccion: string[] }
+  | { tipo: "multi"; paso: "cond" | "alergia" }
   | { tipo: "chips"; paso: PasoChips }
   | { tipo: "turno-spec-texto" }
   | { tipo: "turno-fecha"; especialidad: string }
@@ -179,13 +177,13 @@ function armarPregunta(paso: PasoConversacion, quien: string | null): { textos: 
       };
     case "condiciones":
       return {
-        textos: [q((n) => `¿${n} tiene alguna condición de salud? Podés marcar varias.`, "¿Tenés alguna condición de salud? Podés marcar varias.")],
-        vista: { tipo: "multi", paso: "cond", seleccion: [] },
+        textos: [q((n) => `¿${n} tiene alguna condición de salud? Tocá una o escribila; podés sumar varias.`, "¿Tenés alguna condición de salud? Tocá una o escribila; podés sumar varias.")],
+        vista: { tipo: "multi", paso: "cond" },
       };
     case "alergias":
       return {
-        textos: [q((n) => `¿${n} tiene alguna alergia? Podés marcar varias.`, "¿Alguna alergia? Podés marcar varias.")],
-        vista: { tipo: "multi", paso: "alergia", seleccion: [] },
+        textos: [q((n) => `¿${n} tiene alguna alergia? Tocá una o escribila; podés sumar varias.`, "¿Alguna alergia? Tocá una o escribila; podés sumar varias.")],
+        vista: { tipo: "multi", paso: "alergia" },
       };
     case "remedios":
       return {
@@ -730,18 +728,9 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
 
   // ---- Salud: condiciones y alergias ------------------------------------------
 
-  function alternarMulti(opcion: string) {
-    setVista((v) =>
-      v.tipo === "multi"
-        ? { ...v, seleccion: v.seleccion.includes(opcion) ? v.seleccion.filter((x) => x !== opcion) : [...v.seleccion, opcion] }
-        : v
-    );
-  }
-
   async function responderMulti(paso: "cond" | "alergia", seleccion: string[], sola?: string) {
     agregarBurbujaUsuario(sola ?? seleccion.join(" · "));
-    const reales = sola ? [] : seleccion.filter((x) => x !== "Otra");
-    const soloOtra = !sola && reales.length === 0;
+    const reales = sola ? [] : seleccion;
 
     if (reales.length > 0) {
       setEscribiendo(true);
@@ -765,10 +754,10 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
     // Respondida (aunque sea "Ninguna"/"Saltear"): no se vuelve a preguntar.
     if (paso === "cond") {
       actualizarEstado(clave, { condiciones: reales });
-      avanzar(clave, [sola ? "Perfecto, seguimos." : soloOtra ? "Anotado, después la completás en el perfil." : `Anotado: ${lista}. Lo voy a tener en cuenta en los controles.`]);
+      avanzar(clave, [sola ? "Perfecto, seguimos." : `Anotado: ${lista}.`]);
     } else {
       actualizarEstado(clave, { alergias: reales });
-      avanzar(clave, [sola ? "Buenísimo." : soloOtra ? "Anotado, después la completás en el perfil." : `Anotado: ${lista}. Te aviso si algo choca con eso.`]);
+      avanzar(clave, [sola ? "Buenísimo." : `Anotado: ${lista}.`]);
     }
   }
 
@@ -1124,14 +1113,15 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
         )}
 
         {!escribiendo && vista.tipo === "multi" && (
-          <ChipsMulti
-            opciones={vista.paso === "cond" ? OPC_CONDICIONES : OPC_ALERGIAS}
-            solas={OPC_SOLAS}
-            seleccion={vista.seleccion}
-            onToggle={alternarMulti}
-            onSola={(o) => responderMulti(vista.paso, [], o)}
-            onListo={() => responderMulti(vista.paso, vista.seleccion)}
-          />
+          <div className="pl-[46px]">
+            <AgregarSaludCharla
+              key={vista.paso}
+              tipo={vista.paso === "cond" ? "cond" : "alergias"}
+              onListo={(items) => void responderMulti(vista.paso, items)}
+              onNinguna={() => void responderMulti(vista.paso, [], "Ninguna")}
+              onSaltear={() => void responderMulti(vista.paso, [], "Saltear")}
+            />
+          </div>
         )}
 
         {!escribiendo && vista.tipo === "chips" && (
