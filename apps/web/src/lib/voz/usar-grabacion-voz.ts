@@ -47,12 +47,16 @@ function extensionDe(mimeType: string): string {
 export function useGrabacionVoz({
   onTranscripcion,
   onError,
-  silencioMs = SILENCIO_MS,
+  manual = false,
 }: {
   onTranscripcion: (texto: string) => void;
   onError?: (mensaje: string) => void;
-  /** Cuánto silencio cierra el turno. El dictado del onboarding espera más (la gente hace pausas). */
-  silencioMs?: number;
+  /**
+   * "Mantené presionado para hablar" (como WhatsApp): graba desde que arranca,
+   * sin detectar voz ni cortar por silencio; `terminar()` (al soltar) corta y
+   * transcribe.
+   */
+  manual?: boolean;
 }) {
   const [estado, setEstado] = useState<EstadoVoz>("inactivo");
   const estadoRef = useRef<EstadoVoz>("inactivo");
@@ -213,14 +217,14 @@ export function useGrabacionVoz({
         silencioTimeoutRef.current = setTimeout(() => {
           silencioTimeoutRef.current = null;
           detenerSegmento();
-        }, silencioMs);
+        }, SILENCIO_MS);
       }
 
       rafRef.current = requestAnimationFrame(paso);
     };
 
     rafRef.current = requestAnimationFrame(paso);
-  }, [empezarSegmento, detenerSegmento, silencioMs]);
+  }, [empezarSegmento, detenerSegmento]);
 
   const iniciar = useCallback(async (): Promise<ResultadoInicioVoz> => {
     if (
@@ -262,11 +266,16 @@ export function useGrabacionVoz({
 
     analyserRef.current = analyser;
 
-    actualizarEstado("escuchando");
-    monitorear();
+    if (manual) {
+      // Mantener presionado: se graba ya, sin esperar a detectar voz.
+      empezarSegmento();
+    } else {
+      actualizarEstado("escuchando");
+      monitorear();
+    }
 
     return audioContext.state === "running" ? { ok: true } : { ok: true, suspendido: true };
-  }, [actualizarEstado, monitorear]);
+  }, [actualizarEstado, monitorear, manual, empezarSegmento]);
 
   /**
    * Llamar SINCRÓNICAMENTE dentro de un gesto (tap): crea y reanuda el AudioContext para que
