@@ -3,14 +3,14 @@ import { requireUser } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
 import * as medicionesNucleo from "@/lib/mediciones/nucleo";
 import * as planesNucleo from "@/lib/mediciones/planes-nucleo";
-import { metricasDe } from "@/lib/mediciones/plan";
+import { metricasDe, ordenarPorActivas } from "@/lib/mediciones/plan";
 import { crearEscala, cuandoAR, MINIMO_TARJETA, resumirTipo } from "@/lib/mediciones/resumen";
 import { RUTA_MONITOREO, formatearValor, hrefDetalleMetrica, hrefNuevaMedicion } from "@/lib/mediciones/tipos";
 import { obtenerPerfilActivo, precargarPerfilActivo } from "@/lib/familia/perfil-activo";
 import { BannerPerfil } from "@/components/vita/banner-perfil";
 import { BotonAgregarMonitoreo } from "./boton-agregar-monitoreo";
 import { TopBar } from "../../top-bar";
-import { BadgeMedicion, EstadoVacioMonitoreo } from "./componentes";
+import { BadgeMedicion, ChipInactivo, EstadoVacioMonitoreo } from "./componentes";
 
 export default async function MonitoreoPage() {
   precargarPerfilActivo();
@@ -23,13 +23,13 @@ export default async function MonitoreoPage() {
     medicionesNucleo.listarRecientesSeguro(supabase, activo.id),
     planesNucleo.listarSeguro(supabase, activo.id),
   ]);
-  const metricas = metricasDe(mediciones, planes);
+  const metricas = ordenarPorActivas(metricasDe(mediciones, planes));
 
   return (
     <div className="flex flex-col gap-[18px] px-[18px] pb-10 pt-1.5">
       <TopBar volverA="/app/mi-salud"
         eyebrow={activo.esPropio ? "Mi salud" : `Salud de ${activo.nombre.split(" ")[0]}`}
-        title="Monitoreo activo"
+        title="Monitoreos"
         accionDerecha={
           puedeEditar ? (
             <BotonAgregarMonitoreo />
@@ -60,6 +60,7 @@ export default async function MonitoreoPage() {
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="size-2 shrink-0 rounded-full" style={{ background: meta.color }} />
                   <span className="font-heading text-[14.5px] font-extrabold tracking-[-0.01em]">{meta.nombre}</span>
+                  {!metrica.plan && <ChipInactivo />}
                 </div>
                 <BadgeMedicion badge={resumen.badge} className="px-[9px] py-1 text-[11.5px]" />
               </div>

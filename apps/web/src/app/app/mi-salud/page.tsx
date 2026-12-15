@@ -5,7 +5,7 @@ import { obtenerPerfilCacheado } from "@/lib/perfil/cacheado";
 import * as estudiosNucleo from "@/lib/estudios/nucleo";
 import * as medicionesNucleo from "@/lib/mediciones/nucleo";
 import { resumirTipo } from "@/lib/mediciones/resumen";
-import { metricasDe } from "@/lib/mediciones/plan";
+import { metricasDe, ordenarPorActivas } from "@/lib/mediciones/plan";
 import * as planesNucleo from "@/lib/mediciones/planes-nucleo";
 import { hrefDetalleMetrica } from "@/lib/mediciones/tipos";
 import { VitaIcon } from "@/lib/vita-icons";
@@ -56,8 +56,10 @@ export default async function MiSaludPage(props: PageProps<"/app/mi-salud">) {
   // El diseño oculta "Vacunas" por defecto: el chip aparece solo si hay alguna cargada.
   const filtros = FILTROS.filter((f) => f.id !== "vacuna" || vacunas.length > 0);
   const visibles = filtro === "todo" ? feed : feed.filter((r) => r.cat === filtro);
-  const resumenes = metricasDe(mediciones, planes).map((m) => ({
+  // Las que tienen avisos primero; las desactivadas quedan al final, marcadas.
+  const resumenes = ordenarPorActivas(metricasDe(mediciones, planes)).map((m) => ({
     clave: m.clave,
+    inactivo: !m.plan,
     resumen: resumirTipo(m.tipo, m.mediciones, m.meta),
     href: hrefDetalleMetrica({ tipo: m.tipo, nombre_otra: m.nombreOtra }),
   }));
@@ -132,14 +134,14 @@ export default async function MiSaludPage(props: PageProps<"/app/mi-salud">) {
         </div>
       </details>
 
-      {/* Monitoreo activo — mediciones reales (presión, glucemia, peso…) */}
+      {/* Monitoreos — mediciones reales (presión, glucemia, peso…), activos e inactivos */}
       <section>
         <div className="flex items-baseline justify-between px-0.5 pb-[9px]">
           <Link
             href="/app/mi-salud/monitoreo"
             className="flex items-center gap-1 font-heading text-[17px] font-extrabold tracking-[-0.03em]"
           >
-            Monitoreo activo
+            Monitoreos
             <VitaIcon name="chevron-right" size={16} strokeWidth={2.4} className="text-faint" />
           </Link>
           <Link href="/app/mi-salud/monitoreo" className="text-[13px] font-bold text-teal-deep">
@@ -151,7 +153,7 @@ export default async function MiSaludPage(props: PageProps<"/app/mi-salud">) {
         ) : (
           <div className="-mx-[18px] flex gap-2.5 overflow-x-auto px-[18px] pb-1">
             {resumenes.map((r) => (
-              <TarjetaMini key={r.clave} resumen={r.resumen} href={r.href} />
+              <TarjetaMini key={r.clave} resumen={r.resumen} href={r.href} inactivo={r.inactivo} />
             ))}
           </div>
         )}

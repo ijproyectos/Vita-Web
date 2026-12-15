@@ -43,6 +43,7 @@ export default async function EstudioDetallePage(props: PageProps<"/app/mi-salud
               ? "vita no pudo leer los datos de este archivo. Quedó guardado igual."
               : "Todavía no hay un resumen de este estudio."),
           valores: estudio.valores,
+          medicos: estudio.medicos,
         }}
       />
     </div>

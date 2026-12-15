@@ -4,7 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { TIPO_PDF, type DatosExtraidos } from "./tipos";
 import { registrarUsoIA, verificarLimiteDiario } from "@/lib/uso-ia/nucleo";
-import { MODELO_IA } from "@/lib/ai/modelo";
+import { MODELO_RESUMEN } from "@/lib/ai/modelo";
 import { esPdfProtegido } from "./texto-pdf-logica";
 import { aDatosExtraidos, EstudioCortoSchema, TOPE_RESPUESTA_ESTUDIO } from "./formato-extraccion";
 import { textoDePdf } from "./texto-pdf";
@@ -12,7 +12,9 @@ import { textoDePdf } from "./texto-pdf";
 // Único punto de contacto con Anthropic para esto — mismo criterio que
 // generar-plan.ts de NutrIA (server-only, un archivo, salida estructurada
 // vía zod en vez de texto libre sin validar).
-const MODEL = MODELO_IA;
+// Haiku: copiar datos de un estudio no necesita el modelo grande, y con Sonnet
+// tardaba ~22 s (Netlify corta a los 10).
+const MODEL = MODELO_RESUMEN;
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -65,16 +67,18 @@ export async function extraerDatosEstudio(
   try {
     const esPdf = mediaType === TIPO_PDF;
 
-    // Anthropic rechaza los PDF encriptados, aunque se abran sin clave (los
-    // bajados del portal de muchos laboratorios). Para esos se manda el texto.
+    // Si el PDF trae texto, se manda el texto: es mucho más liviano que el PDF
+    // entero (que viaja como imágenes de cada página) y la lectura tarda bastante
+    // menos. Además Anthropic rechaza los PDF encriptados aunque se abran sin
+    // clave (los de muchos portales de laboratorio): para esos el texto es la
+    // única vía. Un PDF escaneado sin protección sigue yendo entero.
     let textoPdf: string | null = null;
     if (esPdf) {
       const bytes = Buffer.from(imagenBase64, "base64");
-      if (esPdfProtegido(bytes)) {
-        const leido = await textoDePdf(bytes);
-        if (!leido.ok) return { ok: false, error: MENSAJE_PDF_ILEGIBLE[leido.motivo] };
-        textoPdf = leido.texto;
-      }
+      const protegido = esPdfProtegido(bytes); // antes de leer: pdfjs puede quedarse con el buffer
+      const leido = await textoDePdf(bytes);
+      if (leido.ok) textoPdf = leido.texto;
+      else if (protegido) return { ok: false, error: MENSAJE_PDF_ILEGIBLE[leido.motivo] };
     }
 
     // PDF va como bloque `document`; las fotos como `image`; un PDF protegido,
@@ -94,6 +98,10 @@ export async function extraerDatosEstudio(
     const mensaje = await anthropic.messages.parse({
       model: MODEL,
       max_tokens: TOPE_RESPUESTA_ESTUDIO,
+      // Sonnet 5 piensa por defecto y ese razonamiento sale del mismo tope que la
+      // respuesta: tardaba ~30 s y cortaba el JSON a la mitad. Copiar datos de un
+      // estudio no necesita razonar.
+      thinking: { type: "disabled" },
       messages: [
         {
           role: "user",
@@ -128,6 +136,10 @@ export async function extraerDatosEstudio(
 
     return { ok: true, datos: aDatosExtraidos(mensaje.parsed_output) };
   } catch (e) {
+    // Si la respuesta llega cortada, `parse` lanza antes de ver stop_reason.
+    if (e instanceof Error && e.message.includes("Failed to parse structured output")) {
+      return { ok: false, error: "El estudio es muy largo para leerlo entero. El archivo se guarda igual." };
+    }
     return { ok: false, error: e instanceof Error ? e.message : "Error desconocido." };
   }
 }

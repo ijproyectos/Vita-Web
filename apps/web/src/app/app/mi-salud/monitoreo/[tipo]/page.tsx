@@ -33,6 +33,7 @@ import { TopBar } from "../../../top-bar";
 import { BadgeMedicion } from "../componentes";
 import { EliminarMedicionButton } from "../eliminar-medicion-button";
 import { TarjetaPlan } from "../tarjeta-plan";
+import { ChipInactivo } from "../componentes";
 import * as planesNucleo from "@/lib/mediciones/planes-nucleo";
 import { esDeLaMetrica } from "@/lib/mediciones/plan";
 
@@ -236,12 +237,32 @@ export default async function MonitoreoDetallePage(props: PageProps<"/app/mi-sal
         </>
       )}
 
-      {plan && (
+      {plan ? (
         <TarjetaPlan
           plan={plan}
+          nombre={meta.nombreMin}
           puedeEditar={puedeEditar}
           hrefCambiar={hrefNuevoMonitoreo({ tipo, nombre: nombreOtra, volver: volverDetalle })}
         />
+      ) : (
+        // Sin plan: el monitoreo está inactivo (se desactivó o nunca tuvo avisos).
+        <div className="rounded-[20px] bg-card p-[18px] shadow-card">
+          <div className="flex items-center gap-2">
+            <div className="eyebrow text-subtle">Avisos</div>
+            <ChipInactivo />
+          </div>
+          <p className="mt-1.5 text-[13px] font-medium leading-[1.45] text-slate-brand">
+            vita no avisa para medir {meta.nombreMin}. Lo que ya cargaste queda acá.
+          </p>
+          {puedeEditar && (
+            <Link
+              href={hrefNuevoMonitoreo({ tipo, nombre: nombreOtra, volver: volverDetalle })}
+              className="mt-3 inline-block text-[13px] font-bold text-teal-deep"
+            >
+              Activar avisos
+            </Link>
+          )}
+        </div>
       )}
 
       {puedeEditar && (
