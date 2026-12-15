@@ -13,6 +13,13 @@ export type ValorEstudio = {
   estado?: EstadoValor | null;
 };
 
+// Profesional que firma o pide el estudio, tal como figura impreso.
+export type MedicoEstudio = {
+  nombre: string;
+  /** Matrícula como está impresa, ej. "MN 123456". */
+  matricula: string | null;
+};
+
 export type Estudio = {
   id: string;
   usuario_id: string;
@@ -26,6 +33,8 @@ export type Estudio = {
   created_at: string;
   /** Migración 026 (puede faltar). */
   lugar?: string | null;
+  /** Migración 067 (puede faltar). */
+  medicos?: MedicoEstudio[] | null;
 };
 
 // Estudio con una URL firmada temporal para ver la foto original — el
@@ -37,6 +46,9 @@ export type DatosExtraidos = {
   fecha: string | null;
   resumen: string | null;
   valores: ValorEstudio[];
+  /** Laboratorio o institución, si está impreso. */
+  lugar: string | null;
+  medicos: MedicoEstudio[];
 };
 
 export const TIPO_PDF = "application/pdf";

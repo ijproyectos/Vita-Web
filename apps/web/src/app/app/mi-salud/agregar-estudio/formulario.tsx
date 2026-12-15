@@ -1,17 +1,31 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { VitaIcon } from "@/lib/vita-icons";
 import { TAMANIO_MAXIMO_BYTES, TIPO_PDF, type DatosExtraidos } from "@/lib/estudios/tipos";
+import { MedicosEstudio, ResultadosEstudio } from "@/components/vita/estudio-resultados";
 import { analizarEstudioAction, descartarArchivoEstudioAction, guardarEstudioAction } from "../estudio-actions";
+import type { EstudioParecido } from "@/lib/estudios/nucleo";
 
 const CLASE_CAMPO =
   "w-full rounded-full border border-foreground/10 bg-card px-[18px] py-[13px] text-sm font-semibold outline-none placeholder:font-medium placeholder:text-faint focus-visible:ring-2 focus-visible:ring-primary/40";
 
 // Lo que ya se subió y se leyó, esperando que el usuario lo revise.
-type Subido = { path: string; tipo: string; datos: DatosExtraidos | null };
+type Subido = { path: string; tipo: string; datos: DatosExtraidos | null; huella: string; parecido: EstudioParecido | null };
+
+function fechaCorta(f: string | null): string {
+  const m = f?.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+}
+
+/** "Análisis de sangre del 12/03/2026", o lo que haya. */
+function describir(e: EstudioParecido): string {
+  const fecha = fechaCorta(e.fecha) || `cargado el ${fechaCorta(e.creado)}`;
+  return `${e.nombre ?? "Un estudio"} · ${fecha}`;
+}
 
 // Dos entradas distintas a propósito: `capture="environment"` abre la cámara
 // trasera directo en mobile; el otro input deja elegir una foto de la galería
@@ -41,6 +55,8 @@ export function FormularioAgregarEstudio({ lugarDisponible }: { lugarDisponible:
   }
 
   const [subido, setSubido] = useState<Subido | null>(null);
+  // El mismo archivo ya estaba cargado: se pregunta antes de subirlo otra vez.
+  const [duplicado, setDuplicado] = useState<EstudioParecido | null>(null);
   const [nombre, setNombre] = useState("");
   const [fecha, setFecha] = useState("");
   const [lugar, setLugar] = useState("");
@@ -49,11 +65,13 @@ export function FormularioAgregarEstudio({ lugarDisponible }: { lugarDisponible:
   const pendiente = analizando || guardando;
 
   // Paso 1: sube y lee el archivo; el estudio todavía no existe.
-  function analizar() {
+  function analizar(igual = false) {
     if (!archivo) return;
     setErrorLocal(null);
+    setDuplicado(null);
     const formData = new FormData();
     formData.set("archivo", archivo);
+    if (igual) formData.set("igual", "1");
     startAnalisis(async () => {
       try {
         const r = await analizarEstudioAction(formData);
@@ -61,10 +79,16 @@ export function FormularioAgregarEstudio({ lugarDisponible }: { lugarDisponible:
           setErrorLocal(r.message);
           return;
         }
-        setSubido({ path: r.path, tipo: r.tipo, datos: r.datos });
+        if (r.status === "duplicado") {
+          setDuplicado(r.estudio);
+          return;
+        }
+        // Revisión antes de guardar (decisión 2026-12-13): se ve lo que leyó vita
+        // y se puede corregir nombre, fecha y lugar.
+        setSubido({ path: r.path, tipo: r.tipo, datos: r.datos, huella: r.huella, parecido: r.parecido });
         setNombre(r.datos?.tipo ?? "");
         setFecha(r.datos?.fecha ?? "");
-        setLugar("");
+        setLugar(r.datos?.lugar ?? "");
       } catch {
         setErrorLocal("No pudimos subir el archivo. Probá de nuevo.");
       }
@@ -77,7 +101,7 @@ export function FormularioAgregarEstudio({ lugarDisponible }: { lugarDisponible:
     setErrorLocal(null);
     startGuardado(async () => {
       try {
-        const r = await guardarEstudioAction({ path: subido.path, tipo: subido.tipo, nombre, fecha, lugar, extraccion: subido.datos });
+        const r = await guardarEstudioAction({ path: subido.path, tipo: subido.tipo, nombre, fecha, lugar, extraccion: subido.datos, huella: subido.huella });
         if (r.status === "error") {
           setErrorLocal(r.message);
           return;
@@ -93,6 +117,7 @@ export function FormularioAgregarEstudio({ lugarDisponible }: { lugarDisponible:
   function cambiarArchivo() {
     if (subido) void descartarArchivoEstudioAction(subido.path);
     setSubido(null);
+    setDuplicado(null);
     setArchivo(null);
     setErrorLocal(null);
     setPreviewUrl((prev) => {
@@ -160,10 +185,40 @@ export function FormularioAgregarEstudio({ lugarDisponible }: { lugarDisponible:
               Cambiar
             </button>
           </div>
+          {duplicado && !subido && (
+            <div className="rounded-[20px] bg-chip-amber-bg p-4">
+              <div className="font-heading text-[15px] font-extrabold tracking-[-0.25px] text-chip-amber-ink">Ya subiste este archivo</div>
+              <div className="mt-1 text-[13px] font-semibold text-slate-brand">{describir(duplicado)}</div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Link
+                  href={`/app/mi-salud/estudios/${duplicado.id}`}
+                  className="rounded-full bg-card px-4 py-2 text-[13px] font-bold text-teal-deep shadow-item"
+                >
+                  Ver estudio
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => analizar(true)}
+                  disabled={pendiente}
+                  className="rounded-full px-4 py-2 text-[13px] font-bold text-slate-brand"
+                >
+                  Subirlo igual
+                </button>
+              </div>
+            </div>
+          )}
           {subido ? (
             <>
+              {subido.parecido && (
+                <div className="rounded-[16px] bg-chip-amber-bg px-3.5 py-3 text-[12.5px] font-semibold leading-[1.45] text-chip-amber-ink">
+                  Parece que ya tenés este estudio: {describir(subido.parecido)}.{" "}
+                  <Link href={`/app/mi-salud/estudios/${subido.parecido.id}`} className="font-bold underline">
+                    Ver estudio
+                  </Link>
+                </div>
+              )}
               <p className="-mb-1.5 px-0.5 text-[12.5px] font-medium leading-[1.45] text-slate-brand">
-                {subido.datos ? "Lo completé con lo que leí. Revisalo antes de guardar." : "No pude leer el archivo, pero quedó guardado. Completá los datos a mano."}
+                {subido.datos ? "Listo, lo leí. Revisá que esté bien y guardalo." : "No pude leer el archivo. Completá el nombre y la fecha a mano."}
               </p>
               <label className="flex flex-col gap-1.5">
                 <span className="pl-1 text-[12.5px] font-semibold text-slate-brand">Nombre</span>
@@ -181,10 +236,26 @@ export function FormularioAgregarEstudio({ lugarDisponible }: { lugarDisponible:
                   </label>
                 )}
               </div>
+              {subido.datos && subido.datos.medicos.length > 0 && (
+                <div className="px-1">
+                  <div className="text-[12.5px] font-semibold text-slate-brand">{subido.datos.medicos.length === 1 ? "Médico" : "Médicos"}</div>
+                  <MedicosEstudio medicos={subido.datos.medicos} className="mt-1" />
+                </div>
+              )}
+              {subido.datos && (
+                <div className="rounded-[20px] bg-card p-4 shadow-card">
+                  <div className="eyebrow text-subtle">Lo que leí</div>
+                  {subido.datos.resumen && (
+                    <p className="mt-1.5 text-[14.5px] font-bold leading-[1.4] tracking-[-0.2px] text-pretty">{subido.datos.resumen}</p>
+                  )}
+                  <ResultadosEstudio valores={subido.datos.valores} />
+                  <p className="mt-3 text-[11.5px] font-medium leading-[1.4] text-subtle">Resumen de vita. No reemplaza la lectura del médico.</p>
+                </div>
+              )}
             </>
           ) : (
             <p className="px-0.5 text-[12.5px] font-medium leading-[1.45] text-slate-brand">
-              vita lee el archivo y completa nombre, fecha y valores. Antes de guardar lo revisás vos.
+              vita lee el archivo y completa nombre, fecha, resultados y médicos. Antes de guardar lo revisás vos.
             </p>
           )}
         </div>
@@ -209,14 +280,14 @@ export function FormularioAgregarEstudio({ lugarDisponible }: { lugarDisponible:
         <p className="rounded-[14px] bg-destructive/10 px-3.5 py-2.5 text-center text-sm text-destructive">{errorLocal}</p>
       )}
 
-      {archivo && (
+      {archivo && !(duplicado && !subido) && (
         <button
           type="button"
-          onClick={subido ? guardar : analizar}
+          onClick={subido ? guardar : () => analizar()}
           disabled={pendiente}
           className="rounded-full bg-primary p-4 font-heading text-[14.5px] font-extrabold tracking-[-0.2px] text-primary-foreground shadow-cta transition-transform active:scale-[0.98] disabled:opacity-60 motion-reduce:transition-none"
         >
-          {analizando ? "Analizando…" : guardando ? "Guardando…" : subido ? "Guardar estudio" : "Analizar estudio"}
+          {analizando ? "Analizando…" : guardando ? "Guardando…" : subido ? (subido.parecido ? "Guardar igual" : "Guardar estudio") : "Analizar estudio"}
         </button>
       )}
     </div>

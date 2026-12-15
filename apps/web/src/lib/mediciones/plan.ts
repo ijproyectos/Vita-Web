@@ -119,6 +119,11 @@ export function metricasDe(desc: Medicion[], planes: Monitoreo[]): Metrica[] {
   return [...fijas, ...otras];
 }
 
+/** Las métricas con avisos primero y las inactivas (sin plan) al final; dentro de cada grupo, el mismo orden. */
+export function ordenarPorActivas<T extends { plan: unknown }>(metricas: T[]): T[] {
+  return [...metricas.filter((m) => m.plan), ...metricas.filter((m) => !m.plan)];
+}
+
 // ─── Lectura y validación ──────────────────────────────────────────────────
 
 const CON_COMIDA = ["antes", "con", "despues", "no-importa"] as const;

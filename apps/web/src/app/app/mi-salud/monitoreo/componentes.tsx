@@ -41,8 +41,17 @@ export function EstadoVacioMonitoreo({ puedeEditar, volver }: { puedeEditar: boo
   );
 }
 
-/** Tarjeta chica (186px) del carrusel "Monitoreo activo" de Mi Salud. */
-export function TarjetaMini({ resumen, href }: { resumen: ResumenTipo; href: string }) {
+/** Métrica sin plan de avisos (se desactivó o nunca tuvo): se sigue viendo, marcada. */
+export function ChipInactivo({ className }: { className?: string }) {
+  return (
+    <span className={`rounded-full bg-foreground/[0.06] px-2 py-[2px] text-[10.5px] font-extrabold text-subtle ${className ?? ""}`}>
+      Inactivo
+    </span>
+  );
+}
+
+/** Tarjeta chica (186px) del carrusel "Monitoreos" de Mi Salud. */
+export function TarjetaMini({ resumen, href, inactivo = false }: { resumen: ResumenTipo; href: string; inactivo?: boolean }) {
   const meta = resumen.meta;
   const ultima = resumen.ultima;
   if (!ultima) {
@@ -55,7 +64,9 @@ export function TarjetaMini({ resumen, href }: { resumen: ResumenTipo; href: str
           <BadgeMedicion badge={resumen.badge} className="text-[10px]" />
         </div>
         <div className="mt-2.5 text-[26px] font-bold tracking-[-0.04em]">—</div>
-        <div className="mt-0.5 text-[11px] font-medium text-subtle">sin datos</div>
+        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-subtle">
+          sin datos{inactivo && <ChipInactivo />}
+        </div>
       </Link>
     );
   }
@@ -83,7 +94,10 @@ export function TarjetaMini({ resumen, href }: { resumen: ResumenTipo; href: str
         <span className="text-[26px] font-bold tracking-[-0.04em] tabular-nums">{formatearValor(ultima)}</span>
         <span className="ml-[5px] text-[11.5px] font-bold text-subtle">{meta.unidad}</span>
       </div>
-      <div className="mt-0.5 text-[11px] font-medium text-subtle">{cuandoAR(ultima.medido_at)}</div>
+      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-subtle">
+        {cuandoAR(ultima.medido_at)}
+        {inactivo && <ChipInactivo />}
+      </div>
       <svg width="158" height="40" viewBox="0 0 158 40" className="mt-2.5 block overflow-visible" aria-hidden>
         {n > 1 && (
           <polyline

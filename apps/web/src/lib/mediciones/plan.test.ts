@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fraseMedir, horariosDesde, metricasDe, planAplica, tramosDeHoy, validarPlan, type Monitoreo } from "./plan";
+import { fraseMedir, horariosDesde, metricasDe, ordenarPorActivas, planAplica, tramosDeHoy, validarPlan, type Monitoreo } from "./plan";
 import { validarMedicion, type Medicion } from "./tipos";
 
 const H = (hora: string) => ({ hora, conComida: "no-importa" as const, indicacion: null });
@@ -122,4 +122,16 @@ it("una medición Otra acepta cualquier valor numérico con su nombre", () => {
   const r = validarMedicion({ tipo: "otra", nombreOtra: "Dolor", valor: "7" });
   expect(r.ok && r.datos.nombreOtra).toBe("Dolor");
   expect(validarMedicion({ tipo: "otra", valor: "7" }).ok).toBe(false);
+});
+
+describe("ordenarPorActivas", () => {
+  it("deja primero las que tienen avisos y conserva el orden en cada grupo", () => {
+    const m = [
+      { clave: "presion", plan: null },
+      { clave: "glucemia", plan: { id: "1" } },
+      { clave: "peso", plan: null },
+      { clave: "temperatura", plan: { id: "2" } },
+    ];
+    expect(ordenarPorActivas(m).map((x) => x.clave)).toEqual(["glucemia", "temperatura", "presion", "peso"]);
+  });
 });

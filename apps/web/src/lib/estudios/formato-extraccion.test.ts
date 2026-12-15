@@ -12,6 +12,8 @@ describe("aDatosExtraidos", () => {
       tipo: null,
       fecha: null,
       resumen: "Laboratorio de rutina.",
+      lugar: null,
+      medicos: [],
       valores: [
         {
           nombre: "Hemoglobina",
@@ -84,5 +86,21 @@ describe("EstudioCortoSchema", () => {
 
   it("el tope de respuesta de estudios es 3800", () => {
     expect(TOPE_RESPUESTA_ESTUDIO).toBe(3800);
+  });
+});
+
+describe("médicos y lugar", () => {
+  it("pasa los médicos con matrícula o sin ella, y el lugar", () => {
+    const datos = aDatosExtraidos({
+      resumen: "x",
+      valores: [],
+      lugar: "Lab Hidalgo",
+      medicos: [{ nombre: "Dra. Ana Pérez", matricula: "MN 123456" }, { nombre: "Dr. Luis Gómez" }],
+    });
+    expect(datos.lugar).toBe("Lab Hidalgo");
+    expect(datos.medicos).toEqual([
+      { nombre: "Dra. Ana Pérez", matricula: "MN 123456" },
+      { nombre: "Dr. Luis Gómez", matricula: null },
+    ]);
   });
 });
