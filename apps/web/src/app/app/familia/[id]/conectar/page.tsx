@@ -2,12 +2,14 @@ import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
 import * as familiaNucleo from "@/lib/familia/nucleo";
+import { admiteCodigoAcceso } from "@/lib/acceso-codigo/nucleo";
 import { TopBar } from "../../../top-bar";
 import { ConectarCelular } from "./conectar-celular";
 
 // V7 "fam-code" (Conectar su celular): código de acceso para que la persona
 // entre a vita desde su celular. Generar un código abre sesión COMO esa
-// persona, así que exige permiso Admin (la RLS de codigos_acceso también).
+// persona, así que exige permiso Admin (la RLS de codigos_acceso también) y que
+// sea un perfil gestionado o una cuenta creada por código.
 export default async function ConectarCelularPage(props: PageProps<"/app/familia/[id]/conectar">) {
   await requireUser();
   const { id } = await props.params;
@@ -15,6 +17,8 @@ export default async function ConectarCelularPage(props: PageProps<"/app/familia
   const persona = familia.find((m) => m.id === id);
   if (!persona) notFound();
   if (persona.rol !== "editar") redirect(`/app/familia/${id}`);
+  // Una cuenta real no se conecta por código.
+  if (!(await admiteCodigoAcceso(id))) redirect(`/app/familia/${id}`);
   const primerNombre = persona.nombre.split(" ")[0];
 
   return (

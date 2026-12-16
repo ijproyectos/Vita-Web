@@ -90,6 +90,39 @@ function igualesEnTiempoConstante(a: string, b: string): boolean {
 }
 
 /**
+ * Un código de acceso abre sesión COMO la persona: solo vale para perfiles
+ * gestionados (`app_metadata`, que solo escribe el servidor) y para las
+ * cuentas creadas por código antes de tener esa marca, que no tienen otra
+ * forma de entrar (email interno exacto `cuidado-<uuid>`, según Auth).
+ * `user_metadata` no cuenta: la puede reescribir el propio usuario.
+ */
+const EMAIL_CUENTA_POR_CODIGO = new RegExp(
+  `^cuidado-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@${DOMINIO_CUENTA_POR_CODIGO.replaceAll(".", "\\.")}$`
+);
+
+async function cuentaDe(admin: Cliente, id: string) {
+  const { data, error } = await admin.auth.admin.getUserById(id);
+  return error ? null : (data?.user ?? null);
+}
+
+function cuentaAdmiteCodigo(cuenta: { email?: string; app_metadata?: Record<string, unknown> } | null): boolean {
+  if (!cuenta) return false;
+  return cuenta.app_metadata?.tipo === "perfil_gestionado" || EMAIL_CUENTA_POR_CODIGO.test(cuenta.email ?? "");
+}
+
+/**
+ * ¿Se le puede ofrecer un código a esta persona? Para la UI. USO ADMIN: llamar
+ * solo después de validar con la sesión que quien pide la cuida. Nunca lanza.
+ */
+export async function admiteCodigoAcceso(elderId: string): Promise<boolean> {
+  try {
+    return cuentaAdmiteCodigo(await cuentaDe(createAdminClient(), elderId));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * El cuidador (sesión normal, RLS) genera un código de re-ingreso de un solo
  * uso para un elder con el que tiene vínculo aceptado. La policy
  * `codigos_acceso_insert_cuidador` es la autoridad: si el vínculo no existe,
@@ -100,6 +133,9 @@ export async function generarCodigoAcceso(
   cuidadorId: string,
   elderId: string
 ): Promise<ResultadoCodigoAcceso> {
+  if (!(await admiteCodigoAcceso(elderId))) {
+    return { status: "error", message: "Esta persona entra a vita con su propia cuenta." };
+  }
   const codigo = generarCodigo();
   const salt = randomBytes(16).toString("hex");
   const expiraAt = new Date(Date.now() + MINUTOS_VIGENCIA_CODIGO_ACCESO * 60 * 1000).toISOString();
@@ -281,17 +317,18 @@ async function entrarConCodigoDeAcceso(
   // El cuidador que lo emitió tiene que seguir vinculado (no revocado).
   if (!(await vinculoAceptado(admin, match.elder_id, match.cuidador_id))) return { ok: false, motivo: "invalido" };
 
-  const { data: elder, error: errorElder } = await admin.auth.admin.getUserById(match.elder_id);
-  const email = elder?.user?.email;
-  if (errorElder || !email) {
+  const elder = await cuentaDe(admin, match.elder_id);
+  const email = elder?.email;
+  if (!elder || !email) {
     await devolver();
     return { ok: false, motivo: "error" };
   }
+  // El código queda consumido: nunca sirve para entrar en una cuenta real.
+  if (!cuentaAdmiteCodigo(elder)) return { ok: false, motivo: "invalido" };
 
   // Primera vez de un perfil gestionado: nunca inició sesión. Se mira ANTES de
   // abrir la sesión (que actualiza last_sign_in_at).
-  const primeraVez =
-    !elder?.user?.last_sign_in_at && (elder?.user?.app_metadata as { tipo?: string } | null)?.tipo === "perfil_gestionado";
+  const primeraVez = !elder.last_sign_in_at && elder.app_metadata?.tipo === "perfil_gestionado";
 
   const idSesion = await abrirSesion(admin, supabase, email);
   if (idSesion !== match.elder_id) {
@@ -405,6 +442,8 @@ export async function verCodigo(codigo: string, ip: string): Promise<ResultadoVe
 
     // Igual que el login: el cuidador emisor tiene que seguir vinculado.
     if (!(await vinculoAceptado(admin, match.elder_id, match.cuidador_id))) return { ok: false, motivo: "invalido" };
+
+    if (!cuentaAdmiteCodigo(await cuentaDe(admin, match.elder_id))) return { ok: false, motivo: "invalido" };
 
     const nombreCompleto = await nombreDePerfil(admin, match.elder_id);
     if (!nombreCompleto) return { ok: false, motivo: "error" };

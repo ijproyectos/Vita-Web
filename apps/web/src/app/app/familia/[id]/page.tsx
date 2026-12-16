@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
 import * as familiaNucleo from "@/lib/familia/nucleo";
+import { admiteCodigoAcceso } from "@/lib/acceso-codigo/nucleo";
 import * as perfilNucleo from "@/lib/perfil/nucleo";
 import * as medicamentosNucleo from "@/lib/medicamentos/nucleo";
 import { colorPorDefecto } from "@/lib/familia/colores";
@@ -64,6 +65,8 @@ export default async function MiembroFamiliaPage(props: PageProps<"/app/familia/
   });
   const otrosAceptados = cuidadores.filter((c) => c.estado === "aceptado" && !c.esYo).length;
   const puedeInvitar = puedeEditar && completa && cuidadores.some((c) => c.puedeGestionar);
+  // Un código abre sesión COMO la persona: nunca se ofrece para una cuenta real.
+  const puedeConectar = puedeEditar && (await admiteCodigoAcceso(id));
 
   return (
     <div className="flex flex-col gap-5 px-[18px] pb-10 pt-1.5">
@@ -103,15 +106,17 @@ export default async function MiembroFamiliaPage(props: PageProps<"/app/familia/
           />
           <div className="min-w-0 flex-1">
             <div className="font-heading text-[14.5px] font-extrabold tracking-[-0.02em]">
-              {miembro.conectado ? "Conectado · modo simple" : "Todavía no usa vita"}
+              {miembro.conectado ? (puedeEditar && !puedeConectar ? "Conectado" : "Conectado · modo simple") : "Todavía no usa vita"}
             </div>
             <div className="mt-0.5 text-pretty text-[11.5px] font-medium text-subtle">
-              {miembro.conectado
-                ? "Si cambia de celular, mandale un código nuevo"
-                : "Conectá su celular y le llegan los avisos de sus remedios"}
+              {puedeEditar && !puedeConectar
+                ? "Entra a vita con su propia cuenta"
+                : miembro.conectado
+                  ? "Si cambia de celular, mandale un código nuevo"
+                  : "Conectá su celular y le llegan los avisos de sus remedios"}
             </div>
           </div>
-          {puedeEditar && (
+          {puedeConectar && (
             <Link
               href={`/app/familia/${id}/conectar`}
               className={cn(
