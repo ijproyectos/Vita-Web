@@ -153,8 +153,8 @@ export default function TerminosPage() {
             <strong>Renovación automática:</strong> la suscripción se renueva sola cada mes hasta que la canceles.
           </li>
           <li>
-            <strong>Cancelación:</strong> podés cancelar cuando quieras desde Perfil &rarr; vita+ &rarr; Cancelar
-            suscripción. Se corta el cobro de los períodos siguientes y seguís con vita+ hasta el final del período ya
+            <strong>Cancelación:</strong> podés cancelar cuando quieras desde Perfil &rarr; vita+ &rarr; Dar de
+            baja. Se corta el cobro de los períodos siguientes y seguís con vita+ hasta el final del período ya
             pagado.
           </li>
           <li>

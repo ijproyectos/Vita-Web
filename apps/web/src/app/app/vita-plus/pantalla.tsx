@@ -350,7 +350,7 @@ export function PantallaVitaPlus({
               </div>
             )}
           </div>
-) : porPagar ? (
+        ) : porPagar ? (
           <div role="alertdialog" aria-label="Confirmar pago" className="flex flex-col gap-2.5 rounded-[var(--radius-item)] bg-card p-4 text-center shadow-card">
             <p className="font-heading text-[17px] font-extrabold tracking-[-0.02em]">
               Vas a pagar {textoPrecioMensual(porPagar.pesos)}
