@@ -26,8 +26,7 @@ export default function PrivacidadPage() {
       <Seccion titulo="2. Qué datos recolectamos">
         <Lista>
           <li>
-            <strong>Suscripción vita+:</strong> si te suscribís, guardamos el plan, el importe en dólares y en pesos, la
-            cotización aplicada, el estado de la suscripción, la fecha hasta la que tenés vita+ y los identificadores de
+            <strong>Suscripción vita+:</strong> si te suscribís, guardamos el plan, el importe en pesos, el estado de la suscripción, la fecha hasta la que tenés vita+ y los identificadores de
             Mercado Pago. Nunca guardamos datos de tarjeta.
           </li>
           <li>
@@ -129,7 +128,7 @@ export default function PrivacidadPage() {
           <li>
             <strong>Mercado Pago</strong> (cobro de la suscripción vita+): procesa el pago y los datos de tu medio de
             pago en su propia plataforma. vita no recibe ni guarda datos de tarjeta; solo guarda el estado de tu
-            suscripción, los importes cobrados, la cotización del dólar aplicada, la fecha hasta la que tenés vita+ y
+            suscripción, los importes cobrados, la fecha hasta la que tenés vita+ y
             los identificadores de Mercado Pago (suscripción y pago). Mercado Pago recibe tu email para identificar
             la suscripción.
           </li>

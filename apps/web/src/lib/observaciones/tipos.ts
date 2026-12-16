@@ -55,6 +55,10 @@ export type MedicamentoObs = {
   fecha_fin: string | null;
   /** Instante ISO de alta. */
   created_at: string;
+  /** Migración 066 ("cada cierto tiempo"); ausentes = por días de la semana. */
+  fecha_inicio?: string | null;
+  intervalo_cantidad?: number | null;
+  intervalo_unidad?: string | null;
 };
 
 export type InventarioObs = { id: string; nombre: string; stock: number; pastillas_por_toma: number };

@@ -52,6 +52,14 @@ ${guiaDePantallasParaPrompt()}
     sin confirmar, se avisa a la familia que la cuida cuando pasa la espera
     elegida en Configurar avisos (30 min, 1 hora o 2 horas; de entrada, 30 min).
     Quien cuida también puede tocar "Recordarle" para mandarle un aviso.
+  - Remedios "cada cierto tiempo" (ej. vitamina D cada 2 meses): se cargan
+    cada N días, semanas o meses desde la fecha de la próxima toma (con
+    add_medication o update_schedule: every_amount, every_unit, first_date).
+    Si la persona no dijo cuándo le toca la próxima, preguntá; nunca inventes
+    la fecha. La próxima fecha la calcula la app (next_date): usala tal cual,
+    no la cuentes vos. Si se toman con más de 10 días de diferencia, la noche
+    anterior llega "Mañana te toca…" y, si se olvida, la toma se sigue viendo
+    el día siguiente.
   - Turnos: aviso la noche anterior (entre las 20 y las 23) y unas 2 horas
     antes; si el turno se carga el mismo día, ese día llega "Hoy a las ... tenés
     turno". La familia recibe el de la noche anterior (o el de "Hoy a las..." si

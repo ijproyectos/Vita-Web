@@ -4,6 +4,7 @@ import type { ResumenProfesional } from "@/lib/compartir/tipos";
 import { VitaWordmark } from "@/components/vita/v-mark";
 import { agruparMediciones, DIAS_MEDICIONES } from "@/lib/compartir/para-medico";
 import { ZONA_AR } from "@/lib/tiempo-ar";
+import { textoIntervalo } from "@/lib/medicamentos/frecuencia";
 
 const MOMENTOS = [
   { clave: "mañana", label: "Mañana" },
@@ -99,7 +100,7 @@ export function ReporteMedico({ r, subtitulo, accion }: { r: ResumenProfesional;
                   {m.dosis ? ` · ${m.dosis} ${m.unidad}` : ""}
                 </div>
                 <div className="mt-0.5 text-[13px] text-muted-foreground">
-                  {m.hora} · {m.dias.length > 0 ? m.dias.join(", ") : "Todos los días"}
+                  {m.hora} · {textoIntervalo(m) ?? (m.dias.length > 0 ? m.dias.join(", ") : "Todos los días")}
                 </div>
                 <div className="mt-0.5 text-[13px] text-muted-foreground">
                   {[

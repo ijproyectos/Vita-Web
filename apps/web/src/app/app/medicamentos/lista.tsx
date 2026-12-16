@@ -19,7 +19,8 @@ import { EditorTomas } from "@/components/vita/editor-tomas";
 import { CampoMedicamento } from "@/components/vita/campo-medicamento";
 import { FilaCuando, FilaStock, HojaCuando, HojaCuantoQueda, SelectForma } from "@/components/vita/campos-medicamento";
 import type { TomaForm } from "@/lib/medicamentos/comidas";
-import { fechaFinDe, fechaHoyAR, tratamientoTerminado, type CuandoForm } from "@/lib/medicamentos/cuando";
+import { resumenIntervalo, tomasPorDia } from "@/lib/medicamentos/frecuencia";
+import { cadaDeMedicamento, fechaFinDe, reglaDeCuando, fechaHoyAR, tratamientoTerminado, type CuandoForm } from "@/lib/medicamentos/cuando";
 import { CONFIG_FORMA, consumoDeToma, frecuenciaDeTomas, seCuentaConFoto, type FormaMedicamento } from "@/lib/medicamentos/forma";
 import { indicacionDeComida, textoDosis, type Medicamento } from "@/lib/medicamentos/tipos";
 import { separarDosis } from "@/lib/inventario/tipos";
@@ -71,7 +72,12 @@ function edicionDe(grupo: Grupo, stocks: StockPorFila): Edicion {
     dosis: textoDosis(primera),
     forma,
     tomas: grupo.filas.map((f) => ({ id: f.id, hora: f.hora_programada.slice(0, 5), conComida: f.con_comida, indicacion: f.indicacion ?? null, cantidad: f.cantidad_por_toma ?? cantidadVieja })),
-    cuando: { dias: primera.dias_recurrentes, hasta: primera.fecha_fin ? "fecha" : "siempre", fechaElegida: primera.fecha_fin?.slice(0, 10) ?? "" },
+    cuando: {
+      dias: primera.dias_recurrentes,
+      hasta: primera.fecha_fin ? "fecha" : "siempre",
+      fechaElegida: primera.fecha_fin?.slice(0, 10) ?? "",
+      cada: cadaDeMedicamento(primera),
+    },
     cuandoTocado: false,
     stock: guardado?.stock ?? null,
     stockTocado: false,
@@ -85,6 +91,7 @@ function resumenFila(filas: Medicamento[], hoy: string): string {
     filas[0].droga ?? null,
     tratamientoTerminado(filas, hoy) ? "Terminado" : null,
     textoDosis(filas[0]),
+    resumenIntervalo(filas[0], hoy),
     `${horas} hs`,
     indicaciones.length ? indicaciones.join(" · ") : "Sin indicación cargada",
   ]
@@ -150,7 +157,9 @@ export function ListaMedicamentos({
           frecuencia: e.tomas.length !== grupo.filas.length ? frecuenciaDeTomas(e.tomas.length) : undefined,
           forma: e.forma,
           // Sin tocar "Cuándo" no se reescribe: filas viejas pueden tener días distintos.
-          diasRecurrentes: e.cuandoTocado ? e.cuando.dias : undefined,
+          diasRecurrentes: e.cuandoTocado ? (e.cuando.cada ? [] : e.cuando.dias) : undefined,
+          // null = volver a días de la semana (solo si tocó "Cuándo").
+          intervalo: e.cuandoTocado ? e.cuando.cada ?? null : undefined,
           fechaFin: e.cuandoTocado ? fechaFinDe(e.cuando, fechaHoyAR()) : undefined,
           tomas: e.tomas,
         },
@@ -303,7 +312,7 @@ function FormEdicion({
   const config = CONFIG_FORMA[edicion.forma];
   const consumoPorDia =
     edicion.tomas.reduce((total, t) => total + consumoDeToma(edicion.forma, t.cantidad ?? config.porDefecto), 0) *
-    (edicion.cuando.dias.length > 0 ? edicion.cuando.dias.length / 7 : 1);
+    tomasPorDia({ dias_recurrentes: edicion.cuando.dias, ...reglaDeCuando(edicion.cuando) });
 
   function cambiarForma(forma: FormaMedicamento) {
     if (forma === edicion.forma) return;
@@ -373,6 +382,7 @@ function FormEdicion({
         valor={edicion.cuando}
         onCambio={(cuando) => onCambio({ ...edicion, cuando, cuandoTocado: true })}
         onCerrar={() => setHojaCuando(false)}
+        conIntervalo
       />
       <HojaCuantoQueda
         abierto={hojaStock}

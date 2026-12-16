@@ -9,6 +9,7 @@ import { VitaIcon } from "@/lib/vita-icons";
 import { cn } from "@/lib/utils";
 import { fechaISOEnAR } from "@/lib/rutina/formato";
 import { semanaDeMedicamento } from "@/lib/rutina/historial";
+import { fechaCercana, intervaloDe, proximaFecha, textoIntervalo, tocaEnFecha } from "@/lib/medicamentos/frecuencia";
 import { indicacionDeComida, textoDosis, type Medicamento, type TomaRegistrada } from "@/lib/medicamentos/tipos";
 import type { ColorChip } from "@/lib/perfil/tipos";
 import type { PerfilActivo } from "@/lib/familia/tipos";
@@ -76,6 +77,11 @@ export function DetalleMedicamento({
   // Mientras la hoja se cierra `med` ya es null: se conserva el último render
   // vacío en vez de mostrar datos a medias.
   if (!med) return <Hoja abierto={false} onCerrar={onCerrar} icono={null} tileClassName="" eyebrow="" eyebrowClassName="" titulo="">{null}</Hoja>;
+
+  // "Cada cierto tiempo" y hoy no le toca: se muestra la próxima en vez de "Hoy · Pendiente".
+  const noTocaHoy = intervaloDe(med) !== null && !tocaEnFecha(med, hoy);
+  const fechaProxima = noTocaHoy ? proximaFecha(med, hoy) : null;
+  const proximaEspaciada = noTocaHoy ? (fechaProxima ? fechaCercana(fechaProxima, hoy) : "Sin próxima") : null;
 
   const horarios = hermanos.map((h) => h.hora_programada.slice(0, 5)).sort();
   const porDia = horarios.length;
@@ -147,12 +153,17 @@ export function DetalleMedicamento({
           }
           valorClassName={stockBajo ? "text-aviso-ink" : undefined}
         />
-        <Dato
-          label="Hoy"
-          valor={tomado ? "Tomada" : "Pendiente"}
-          sub={`Toma de las ${med.hora_programada.slice(0, 5)}`}
-          valorClassName={tomado ? tono.ink : undefined}
-        />
+        {proximaEspaciada ? (
+          // "Cada cierto tiempo" y hoy no le toca: "Hoy · Pendiente" confundiría.
+          <Dato label="Próxima toma" valor={proximaEspaciada} sub={textoIntervalo(med) ?? undefined} />
+        ) : (
+          <Dato
+            label="Hoy"
+            valor={tomado ? "Tomada" : "Pendiente"}
+            sub={`Toma de las ${med.hora_programada.slice(0, 5)}`}
+            valorClassName={tomado ? tono.ink : undefined}
+          />
+        )}
         <Dato label="Desde" valor={desde(med)} sub="En tratamiento" />
       </div>
 

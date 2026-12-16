@@ -7,6 +7,10 @@ import type { NextConfig } from "next";
 const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
 
 const nextConfig: NextConfig = {
+  // Solo en `next dev`: deja abrir el servidor local desde el celular en la
+  // misma red (http://192.168.x.x:3000). Sin esto Next bloquea sus archivos de
+  // desarrollo para ese origen y la página queda en el splash. No afecta el build.
+  allowedDevOrigins: ["192.168.*.*", "10.*.*.*"],
   env: {
     NEXT_PUBLIC_APP_VERSION: pkg.version,
     NEXT_PUBLIC_BUILD_ID: process.env.COMMIT_REF ? process.env.COMMIT_REF.slice(0, 7) : "dev",

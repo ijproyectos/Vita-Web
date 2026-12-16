@@ -56,6 +56,10 @@ export type ResumenProfesional = {
     hora: string;
     momento: "mañana" | "mediodia" | "tarde" | "noche";
     dias: string[];
+    /** Migración 066 ("cada cierto tiempo"); ausentes sin ella. */
+    intervalo_cantidad?: number | null;
+    intervalo_unidad?: string | null;
+    fecha_inicio?: string | null;
     con_comida: string;
     frecuencia: string | null;
     duracion: string | null;

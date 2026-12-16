@@ -7,6 +7,7 @@ import { iconoDeEspecialidad } from "@/lib/turnos/icono";
 import type { Turno } from "@/lib/turnos/tipos";
 import { fechaHoyAR, vigenteEnFecha } from "@/lib/medicamentos/cuando";
 import type { Medicamento } from "@/lib/medicamentos/tipos";
+import { intervaloDe, proximaFecha, textoIntervalo } from "@/lib/medicamentos/frecuencia";
 import type { Receta } from "@/lib/recetas/nucleo";
 
 // Rutina → Próximos (V7 "isRutinaProximos"): turnos agendados y cambios en la
@@ -54,6 +55,13 @@ function Fila({
   );
 }
 
+/** "próxima: hoy" / "próxima: 15/05", o null si ya no hay otra. */
+function proximaTexto(m: Medicamento, hoy: string): string | null {
+  const f = proximaFecha(m, hoy);
+  if (!f) return null;
+  return f === hoy ? "próxima: hoy" : `próxima: ${formatoFechaCorta(f)}`;
+}
+
 export function ProximosView({
   turnos,
   recetas,
@@ -67,9 +75,13 @@ export function ProximosView({
   onAbrirTurno: (t: Turno) => void;
   onAbrirMedicamento: (m: Medicamento) => void;
 }) {
-  // Meds con dias_recurrentes puntuales (no todos los días) son invisibles en
-  // "Hoy" cualquier día que no les toque; esta lista los muestra siempre.
-  const medsConDiasLimitados = todosLosMeds.filter((m) => m.dias_recurrentes.length > 0 && vigenteEnFecha(m, fechaHoyAR()));
+  // Meds de días puntuales (algunos días de la semana o "cada cierto tiempo")
+  // son invisibles en "Hoy" cualquier día que no les toque; esta lista los
+  // muestra siempre (los "cada cierto tiempo", con su próxima toma).
+  const hoy = fechaHoyAR();
+  const medsConDiasLimitados = todosLosMeds.filter(
+    (m) => vigenteEnFecha(m, hoy) && (m.dias_recurrentes.length > 0 || intervaloDe(m) !== null)
+  );
 
   const porFecha = new Map<string, { turnos: Turno[]; recetas: Receta[] }>();
   const dia = (f: string) => {
@@ -149,11 +161,17 @@ export function ProximosView({
                     {[m.dosis, `${m.hora_programada.slice(0, 5)} hs`].filter(Boolean).join(" · ")}
                   </div>
                   <div className="mt-1 flex gap-1">
-                    {m.dias_recurrentes.map((d) => (
-                      <span key={d} className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-bold text-slate-brand">
-                        {ETIQUETA_DIA_CORTA[d] ?? d}
+                    {intervaloDe(m) ? (
+                      <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-bold text-slate-brand">
+                        {[textoIntervalo(m), proximaTexto(m, hoy)].filter(Boolean).join(" · ")}
                       </span>
-                    ))}
+                    ) : (
+                      m.dias_recurrentes.map((d) => (
+                        <span key={d} className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-bold text-slate-brand">
+                          {ETIQUETA_DIA_CORTA[d] ?? d}
+                        </span>
+                      ))
+                    )}
                   </div>
                 </div>
               </button>

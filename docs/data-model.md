@@ -56,6 +56,8 @@ Cada fila de negocio lleva `usuario_id` referenciando `auth.users` directo, con 
 
 El form "Agregar medicamento" permite elegir varios momentos del día a la vez — al guardar se inserta **una fila por momento** (mismo dato compartido, hora default por momento vía `HORA_POR_MOMENTO` en `lib/medicamentos/tipos.ts`).
 
+Columnas agregadas por la migración 066 (`066_medicamentos_intervalo.sql`, escrita, NO aplicada): `intervalo_cantidad int` (1 a 365) e `intervalo_unidad text` (`dias` / `semanas` / `meses`) para remedios "cada cierto tiempo" (ej. cada 2 meses). Van juntas y exigen `fecha_inicio` (la primera toma); con intervalo, `dias_recurrentes` no se usa. Qué día toca lo decide una sola regla: `medicamento_toca_en()` en SQL y `tocaEnFecha` (`lib/medicamentos/frecuencia.ts`) en TS. La 066 también recrea `resumen_profesional`. Sin la 066, guardar un remedio con intervalo avisa que no se pudo.
+
 Columna agregada por la migración 014 (aplicada 2026-10-11): `inventario_id uuid null references inventario_pastillas(id) on delete set null` — el stock compartido por todas las filas del mismo medicamento (ver `inventario_pastillas`).
 
 Columnas agregadas por la migración 023 (`023_rutina_detalles.sql`, aplicada 2026-10-22): `indicado_por text null` ("Indicado por…" en la hoja de detalle de la Rutina) y `fecha_inicio date null` ("Desde"; si es null se usa `created_at`). La UI oculta ambos datos mientras no existan.

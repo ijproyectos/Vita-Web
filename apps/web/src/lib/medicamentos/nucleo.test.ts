@@ -108,6 +108,64 @@ describe("filtrarDosisDeAyerVencidas", () => {
     const tarde = new Date("2026-10-11T03:30:00Z"); // 00:30 AR
     expect(filtrarDosisDeAyerVencidas([med("a", "23:50")], new Set(), tarde, 0)).toEqual([]);
   });
+  // Decisión 2026-12-05: un remedio de más de 10 días olvidado se pide todo el día siguiente.
+  const espaciado = (id: string, cantidad: number, unidad: string) => ({
+    ...med(id, "09:00"),
+    fecha_inicio: "2026-10-10",
+    intervalo_cantidad: cantidad,
+    intervalo_unidad: unidad,
+  });
+  const mediodia = new Date("2026-10-11T18:00:00Z"); // 15:00 AR del 11/10
+  it("un remedio espaciado de ayer sigue todo el día siguiente", () => {
+    const r = filtrarDosisDeAyerVencidas([espaciado("vitD", 2, "meses"), med("diario", "09:00")], new Set(), mediodia, 30);
+    expect(r.map((m) => m.id)).toEqual(["vitD"]);
+  });
+  it("marcado no vuelve, y los de 10 días o menos no siguen", () => {
+    expect(filtrarDosisDeAyerVencidas([espaciado("vitD", 2, "meses")], new Set(["vitD"]), mediodia, 0)).toEqual([]);
+    expect(filtrarDosisDeAyerVencidas([espaciado("c10", 10, "dias")], new Set(), mediodia, 0)).toEqual([]);
+  });
+  it("pasado mañana ya no aparece (solo ese día y el siguiente)", () => {
+    const pasado = new Date("2026-10-12T18:00:00Z");
+    expect(filtrarDosisDeAyerVencidas([espaciado("vitD", 2, "meses")], new Set(), pasado, 0)).toEqual([]);
+  });
+});
+
+describe("filtrarDosisDeAyerVencidas y la fecha de alta", () => {
+  const ahora = new Date("2026-10-11T03:10:00Z"); // 00:10 AR del 11/10 (ayer: 10/10)
+  const base = { id: "a", hora_programada: "23:50", dias_recurrentes: [] as DiaSemana[] };
+
+  it("no pide la dosis de un día anterior al alta", () => {
+    expect(filtrarDosisDeAyerVencidas([{ ...base, created_at: "2026-10-11T03:05:00Z" }], new Set(), ahora, 0)).toEqual([]);
+  });
+  it("el día del alta se toma en hora de Argentina", () => {
+    // 22:00 AR del 10/10 (en UTC ya es 11/10)
+    expect(filtrarDosisDeAyerVencidas([{ ...base, created_at: "2026-10-11T01:00:00Z" }], new Set(), ahora, 0)).toHaveLength(1);
+  });
+  it("cargado a las 23:00, la de las 08:00 de ese día no está vencida", () => {
+    const med = { ...base, hora_programada: "08:00", created_at: "2026-10-11T02:00:00Z" }; // 23:00 AR del 10/10
+    expect(filtrarDosisDeAyerVencidas([med], new Set(), ahora, 0)).toEqual([]);
+  });
+  it("una fecha_inicio posterior (vieja) no oculta una dosis olvidada", () => {
+    const med = { ...base, created_at: "2026-10-01T12:00:00Z", fecha_inicio: "2026-12-20" };
+    expect(filtrarDosisDeAyerVencidas([med], new Set(), ahora, 0)).toHaveLength(1);
+  });
+  it("una fecha_inicio anterior al alta sí cuenta", () => {
+    const med = { ...base, hora_programada: "08:00", created_at: "2026-10-11T02:00:00Z", fecha_inicio: "2026-10-01" };
+    expect(filtrarDosisDeAyerVencidas([med], new Set(), ahora, 0)).toHaveLength(1);
+  });
+  it("con intervalo cuenta el alta, no el punto de partida", () => {
+    const med = { ...base, created_at: "2026-10-11T03:05:00Z", fecha_inicio: "2026-10-10", intervalo_cantidad: 2, intervalo_unidad: "meses" };
+    expect(filtrarDosisDeAyerVencidas([med], new Set(), ahora, 0)).toEqual([]);
+  });
+});
+
+describe("fechaDeTomaEnAR con remedio espaciado", () => {
+  const mediodia = new Date("2026-10-11T18:00:00Z"); // 15:00 AR del 11/10
+  it("acepta ayer todo el día solo si se indica", () => {
+    expect(fechaDeTomaEnAR(mediodia, "2026-10-10")).toBe("2026-10-11");
+    expect(fechaDeTomaEnAR(mediodia, "2026-10-10", true)).toBe("2026-10-10");
+    expect(fechaDeTomaEnAR(mediodia, "2026-10-09", true)).toBe("2026-10-11");
+  });
 });
 
 describe("horaEnAR / fechaEnAR (independientes del TZ del equipo)", () => {

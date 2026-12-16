@@ -513,3 +513,101 @@
     animation: none;
   }
 }
+
+/* Splash (components/vita/splash-vita.tsx): "¡Hola, soy vita!" letra por letra y vita
+   entra saludando, sobre teal con un brillo al centro (ver splash-inicio.tsx).
+   Con reduced-motion
+   no se mueve nada (solo aparece, con vita quieta). */
+.splash-fondo {
+  background: radial-gradient(
+    circle at 50% 42%,
+    color-mix(in srgb, var(--teal) 85%, var(--cream)) 0%,
+    var(--teal) 32%,
+    var(--teal-deep) 78%
+  );
+}
+.splash-capa {
+  transition: opacity 320ms ease-out;
+}
+.splash-saliendo {
+  opacity: 0;
+  pointer-events: none;
+}
+/* Rutas sin splash: oculto desde el primer pintado. */
+.sin-splash .splash-capa {
+  display: none;
+}
+/* Ya se vio en esta sesión: solo aparece si la carga tarda más de 400 ms. */
+/* Entrada y después una ola en loop, al ritmo del saludo de vita (1,6 s). */
+.splash-letra {
+  display: inline-block;
+  animation:
+    splash-letra 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both,
+    splash-ola 1.6s ease-in-out infinite;
+}
+.splash-vita {
+  animation: splash-vita 520ms cubic-bezier(0.34, 1.56, 0.64, 1) 520ms both;
+}
+.splash-destello {
+  position: absolute;
+  border-radius: 9999px;
+  background: var(--amber);
+  opacity: 0;
+  animation: splash-destello 1.6s ease-in-out infinite;
+}
+@keyframes splash-letra {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+@keyframes splash-ola {
+  0%,
+  40%,
+  100% {
+    transform: translateY(0);
+  }
+  20% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes splash-vita {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes splash-destello {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-letra,
+  .splash-vita {
+    animation: none;
+  }
+  .splash-destello {
+    display: none;
+  }
+}

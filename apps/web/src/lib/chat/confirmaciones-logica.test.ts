@@ -166,3 +166,21 @@ describe("vigencia y permiso", () => {
     expect(esObjetivoGuardado(null)).toBe(false);
   });
 });
+
+describe("cambiosDeInput y propuesta con «cada cierto tiempo»", () => {
+  it("pasar a cada 2 meses", () => {
+    const r = cambiosDeInput({ every_amount: 2, every_unit: "months", first_date: "2026-12-15" });
+    expect("datos" in r && r.datos.intervalo).toEqual({ cantidad: 2, unidad: "meses", desde: "2026-12-15" });
+    if ("datos" in r) {
+      expect(textoPropuesta("update_schedule", null, med("v", "Vitamina D", "09:00:00"), r.datos)).toContain("a cada 2 meses desde el 15/12");
+    }
+  });
+  it("sin fecha pide preguntar", () => {
+    const r = cambiosDeInput({ every_amount: 2, every_unit: "months" });
+    expect("error" in r && r.error).toContain("preguntale");
+  });
+  it("días de la semana sin intervalo = volver a días de la semana", () => {
+    const r = cambiosDeInput({ recurring_days: ["monday"] });
+    expect("datos" in r && r.datos.intervalo).toBeNull();
+  });
+});

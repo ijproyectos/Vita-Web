@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { armarPagina, dentroDeVentana, diaEnAR, elegirSesionActiva, etiquetaDiaChat, hayMensajesDeHoy, inicioVentanaChat, separadorAntes } from "./hilo";
+import { armarPagina, dentroDeVentana, diaEnAR, elegirSesionActiva, etiquetaDiaChat, hayMensajesDeHoy, inicioVentanaChat, separadorAntes, agregadosDesde } from "./hilo";
 
 // 2026-11-06 15:00 AR = 18:00 UTC
 const AHORA = Date.UTC(2026, 10, 6, 18, 0, 0);
@@ -84,5 +84,16 @@ describe("hayMensajesDeHoy", () => {
   });
   it("las 23:30 AR de ayer (ya mañana en UTC) no cuentan como hoy", () => {
     expect(hayMensajesDeHoy([{ timestamp: "2026-12-05T02:30:00Z" }], ahora)).toBe(false);
+  });
+});
+
+describe("agregadosDesde", () => {
+  it("conserva lo sumado durante la carga, sin la bienvenida ni lo anterior", () => {
+    const mensajes = [
+      { timestamp: "2026-11-07T10:00:00.000Z" },
+      { timestamp: "2026-11-08T10:00:01.000Z", bienvenida: true },
+      { timestamp: "2026-11-08T10:00:02.000Z" },
+    ];
+    expect(agregadosDesde(mensajes, "2026-11-08T10:00:00.000Z")).toEqual([mensajes[2]]);
   });
 });

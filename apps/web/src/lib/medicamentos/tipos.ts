@@ -2,6 +2,7 @@ import type { FormaMedicamento } from "./forma";
 export type MomentoDia = "mañana" | "mediodia" | "tarde" | "noche";
 
 import type { IndicacionComida } from "./comidas";
+import type { Intervalo, IntervaloEntrada } from "./frecuencia";
 
 export type ConComida = "antes" | "con" | "despues" | "no-importa";
 
@@ -58,6 +59,12 @@ export type Medicamento = {
   fecha_fin?: string | null;
   /** Migración 056: droga (genérico) aparte del nombre que la persona conoce. */
   droga?: string | null;
+  /**
+   * Migración 066: "cada cierto tiempo" (cada N días/semanas/meses desde
+   * `fecha_inicio`). null o ausente = por días de la semana. Ver frecuencia.ts.
+   */
+  intervalo_cantidad?: number | null;
+  intervalo_unidad?: string | null;
 };
 
 /** Una toma registrada (fila de `medicamentos_tomas`) para el historial y la semana del detalle. */
@@ -123,6 +130,8 @@ export type DatosNuevoMedicamentoMultiMomento = {
   forma?: string;
   diasRecurrentes?: string[];
   fechaFin?: string | null;
+  /** Migración 066: "cada cierto tiempo" (con él, `diasRecurrentes` no se usa). */
+  intervalo?: IntervaloEntrada | null;
   frecuencia?: string | null;
   conComida?: ConComida;
   indicacion?: IndicacionComida | null;
@@ -136,6 +145,8 @@ export type DatosActualizarHorario = {
   diasRecurrentes?: DiaSemana[];
   /** undefined = no tocar; null = quitar la indicación. */
   indicacion?: IndicacionComida | null;
+  /** Migración 066. undefined = no tocar; null = volver a días de la semana. Se aplica a todas las tomas del remedio. */
+  intervalo?: Intervalo | null;
 };
 
 export type EstadisticaAdherencia = {
@@ -214,5 +225,7 @@ export type DatosActualizarGrupo = {
   forma?: string;
   diasRecurrentes?: string[];
   fechaFin?: string | null;
+  /** Migración 066. undefined = no tocar; null = volver a días de la semana. */
+  intervalo?: IntervaloEntrada | null;
   tomas: TomaEditada[];
 };

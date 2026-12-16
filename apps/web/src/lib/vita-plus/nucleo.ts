@@ -7,7 +7,6 @@ import { enviarEmail } from "@/lib/email/smtp";
 import { CORREO_SOPORTE } from "@/lib/legal/datos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { esOrigenVitaPlus } from "./codigos";
-import { MENSAJE_SIN_COTIZACION, obtenerDolarOficial } from "./cotizacion";
 import {
   clasificarErrorRpc,
   clasificarFalloMp,
@@ -29,15 +28,11 @@ import {
 } from "./logica";
 import { crearClienteMp, leerCreacion, urlPagoAutorizado, urlPreapproval, vitaPlusConfigurado, type ClienteMp } from "./mercadopago";
 import {
-  calcularPesos,
-  cotizarPlanes,
   ESTADO_SIN_VITA_PLUS,
   esPlanVitaPlus,
-  PLANES_VITA_PLUS,
-  type CotizacionPlanes,
+  PLAN_VITA_PLUS,
   type EstadoSuscripcion,
   type EstadoVitaPlus,
-  type PlanVitaPlus,
   type MotivoBaja,
 } from "./planes";
 
@@ -102,20 +97,10 @@ export async function leerVitaPlus(supabase: Cliente, usuarioId: string): Promis
   }
 }
 
-// --- Cotización ------------------------------------------------------------------------------------------
-
-export type ResultadoCotizar = { ok: true; cotizacion: CotizacionPlanes } | { ok: false; mensaje: string };
-
-export async function cotizarVitaPlus(): Promise<ResultadoCotizar> {
-  const fx = await obtenerDolarOficial();
-  if (!fx.ok) return { ok: false, mensaje: MENSAJE_SIN_COTIZACION };
-  return { ok: true, cotizacion: cotizarPlanes(fx.fx, fx.fecha) };
-}
-
 // --- Crear suscripción -----------------------------------------------------------------------------------
 
 export type ResultadoCrear =
-  | { ok: true; initPoint: string; pesos: number; fx: number }
+  | { ok: true; initPoint: string; pesos: number }
   | { ok: false; codigo: string; mensaje: string; http: number };
 
 function fallo(f: FalloApi): ResultadoCrear {
@@ -123,15 +108,13 @@ function fallo(f: FalloApi): ResultadoCrear {
 }
 
 /**
- * Crea la suscripción pendiente y el preapproval en Mercado Pago. El plan es la única entrada del cliente: el
- * precio sale de la tabla del servidor y la cotización se pide ACÁ (nunca se confía en lo que vio la pantalla).
- * `usuario` sale de la sesión ya autenticada. Segundo cliente admin sancionado: las funciones de escritura de
- * la migración 044 solo las ejecuta service_role.
+ * Crea la suscripción pendiente y el preapproval en Mercado Pago. El cliente no manda nada: el precio lo fija el
+ * servidor. `usuario` sale de la sesión ya autenticada. Segundo cliente admin sancionado: las funciones de
+ * escritura de las migraciones 044/068 solo las ejecuta service_role.
  */
 export async function crearSuscripcionVitaPlus(
   supabase: Cliente,
-  usuario: { id: string; email: string | undefined },
-  plan: PlanVitaPlus
+  usuario: { id: string; email: string | undefined }
 ): Promise<ResultadoCrear> {
   const token = process.env.MP_ACCESS_TOKEN?.trim();
   if (!token) {
@@ -146,22 +129,15 @@ export async function crearSuscripcionVitaPlus(
     return { ok: false, codigo: "config", mensaje: "vita+ no está bien configurado todavía.", http: 503 };
   }
 
-  const fx = await obtenerDolarOficial();
-  if (!fx.ok) return { ok: false, codigo: "sin_cotizacion", mensaje: MENSAJE_SIN_COTIZACION, http: 503 };
-
-  const def = PLANES_VITA_PLUS[plan];
-  const pesos = calcularPesos(def.usdCentavos, fx.fx);
+  const { pesos, meses, razon } = PLAN_VITA_PLUS;
   const referencia = randomUUID();
   const admin = createAdminClient();
   const mp = crearClienteMp(token);
 
-  const { data: id, error: errorRpc } = await admin.rpc("iniciar_suscripcion_vita_plus", {
+  // Sin la migración 068 la función no existe: falla acá, antes de hablar con Mercado Pago.
+  const { data: id, error: errorRpc } = await admin.rpc("iniciar_suscripcion_vita_plus_pesos", {
     p_usuario: usuario.id,
     p_referencia: referencia,
-    p_plan: plan,
-    p_meses: def.meses,
-    p_usd_centavos: def.usdCentavos,
-    p_fx: fx.fx,
     p_ars: pesos,
   });
   if (errorRpc || typeof id !== "string") return fallo(clasificarErrorRpc(errorRpc));
@@ -173,7 +149,7 @@ export async function crearSuscripcionVitaPlus(
   }
 
   const cuerpo = construirCuerpoPreapproval({
-    oferta: { razon: def.razon, meses: def.meses, pesos },
+    oferta: { razon, meses, pesos },
     referenciaExterna: referencia,
     emailPagador: usuario.email,
     backUrl,
@@ -196,7 +172,7 @@ export async function crearSuscripcionVitaPlus(
     return fallo({ http: 500, codigo: "error", mensaje: "No pudimos iniciar la suscripción. Probá de nuevo." });
   }
 
-  return { ok: true, initPoint: creacion.initPoint, pesos, fx: fx.fx };
+  return { ok: true, initPoint: creacion.initPoint, pesos };
 }
 
 async function marcarCancelada(admin: Cliente, suscripcionId: string): Promise<void> {
@@ -479,7 +455,7 @@ async function manejarPreapproval(admin: Cliente, mp: ClienteMp, id: string): Pr
   const sub = encontrada.fila;
   if (!sub) return ignorarAnotando(admin, evento("suscripcion_desconocida"));
 
-  // Los términos tienen que ser los que guardamos al crear ESTA suscripción (el monto depende del dólar de ese día).
+  // Los términos tienen que ser los que guardamos al crear ESTA suscripción (el precio puede haber cambiado desde entonces).
   if (info.tieneMonto && !montoCoincide(info.monto, info.moneda, sub.ars_pesos)) {
     console.error("vita+: el preapproval no coincide con lo guardado");
     return ignorarAnotando(admin, evento("monto_distinto", { usuarioId: sub.usuario_id, suscripcionId: sub.id }));

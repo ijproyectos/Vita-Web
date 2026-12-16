@@ -16,7 +16,7 @@ import { BarraUso, barraUsoTono, sinCupo, textoConsultas, textoRestante } from "
 import type { UsoDiario } from "@/lib/uso-ia/tipos";
 import { MensajeBurbuja, type MensajeChatUI } from "./mensaje-burbuja";
 import { leerTarjetas } from "@/lib/chat/tarjetas";
-import { hayMensajesDeHoy, separadorAntes } from "@/lib/chat/hilo";
+import { agregadosDesde, diaEnAR, hayMensajesDeHoy, separadorAntes } from "@/lib/chat/hilo";
 import type { MensajeChat } from "@/lib/chat/tipos";
 import { useSilencioVita } from "@/lib/voz/usar-silencio";
 import { useGrabacionVoz } from "@/lib/voz/usar-grabacion-voz";
@@ -73,7 +73,7 @@ function etiquetaEstadoVoz(estado: EstadoVoz, hablando: boolean): string {
     case "procesando":
       return "transcribiendo tu mensaje…";
     default:
-      return "modo voz activo — hablá cuando quieras";
+      return "en línea · siempre disponible";
   }
 }
 
@@ -94,6 +94,9 @@ export function VitaChatOverlay({
   const router = useRouter();
   const { abierto, mensajeInicial, cerrar } = useChatOverlay();
   const cargadoRef = useRef(false); // no es estado reactivo — solo evita re-pedir el hilo
+  // Día (AR) en que se cargó el hilo: si la app quedó abierta desde ayer, al
+  // abrir el chat hoy se vuelve a cargar y arranca con la bienvenida.
+  const diaCargadoRef = useRef<string | null>(null);
   const [hayMas, setHayMas] = useState(false); // quedan mensajes más viejos (dentro de los 7 días) para subir a buscar
   const [cargandoMas, setCargandoMas] = useState(false);
   // Cuántos mensajes se sumaron ARRIBA: las keys cuentan desde el primero cargado, así los de abajo no se remontan.
@@ -102,6 +105,8 @@ export function VitaChatOverlay({
   const [mensajes, setMensajes] = useState<MensajeChatUI[]>([mensajeBienvenida()]);
   // Hasta que llega el hilo no se muestra la bienvenida (con historia, la pantalla saltaba de la bienvenida a la charla).
   const [hiloListo, setHiloListo] = useState(false);
+  // Día (AR) del hilo que se está mostrando: si ya es otro día, no se muestra mientras se recarga.
+  const [diaHilo, setDiaHilo] = useState<string | null>(null);
   const [entrada, setEntrada] = useState("");
   const [enviando, setEnviando] = useState(false);
   const { silenciada, alternar: alternarSilencio } = useSilencioVita();
@@ -120,7 +125,11 @@ export function VitaChatOverlay({
   const finRef = useRef<HTMLDivElement>(null);
   const ultimoNonceInicial = useRef<number | null>(null);
   const modoVozRef = useRef(false); // valor fresco de modoVoz para leer dentro del callback async de la voz
-  const reanudarEscuchaRef = useRef<() => void>(() => {});
+  // Mantener presionado para hablar: el dedo sigue sobre el micrófono.
+  const apretadoRef = useRef(false);
+  const inicioVozRef = useRef(0);
+  const [ayudaMic, setAyudaMic] = useState(false);
+  const ayudaMicTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fraseHabladaIndiceRef = useRef(0); // cuánto del texto en streaming ya se mandó a hablar
   const colaHablaRef = useRef<ItemHabla[]>([]);
   const colaEnCursoRef = useRef<Promise<void> | null>(null);
@@ -157,29 +166,42 @@ export function VitaChatOverlay({
     cancelarVoz();
   }
 
-  // Un turno de voz completo: transcribir ya lo hizo el hook. enviar() va
-  // encolando cada oración a medida que el streaming de texto la completa
-  // (no espera a la respuesta entera), acá solo queda esperar a que la cola
-  // de habla termine de reproducirse antes de retomar la escucha.
+  // Un turno de voz (mantener presionado y soltar, como WhatsApp): el hook ya
+  // transcribió. Se cierra el micrófono, enviar() va hablando la respuesta por
+  // oración y, cuando termina de hablar, el turno de voz se apaga (un mensaje
+  // escrito después no se lee en voz alta).
   async function onTranscripcionVoz(texto: string) {
+    detenerVoz();
     await enviar(texto);
     if (colaEnCursoRef.current) await colaEnCursoRef.current;
-    if (modoVozRef.current) reanudarEscuchaRef.current();
+    if (!apretadoRef.current) {
+      modoVozRef.current = false;
+      setModoVoz(false);
+    }
   }
 
   const {
     estado: estadoVoz,
     iniciar: iniciarVoz,
     detener: detenerVoz,
-    reanudarEscucha,
+    terminar: terminarVoz,
+    obtenerEstado: obtenerEstadoVoz,
   } = useGrabacionVoz({
+    manual: true,
     onTranscripcion: onTranscripcionVoz,
-    onError: (mensaje) => toast.error(mensaje),
+    onDescartado: () => {
+      modoVozRef.current = false;
+      setModoVoz(false);
+      mostrarAyudaMic();
+    },
+    onError: (mensaje) => {
+      toast.error(mensaje);
+      detenerVoz();
+      // No se pudo transcribir: el próximo mensaje escrito no se lee en voz alta.
+      modoVozRef.current = false;
+      setModoVoz(false);
+    },
   });
-
-  useEffect(() => {
-    reanudarEscuchaRef.current = reanudarEscucha;
-  }, [reanudarEscucha]);
 
   // El overlay nunca se desmonta (solo se oculta vía transform), así que
   // cerrar el chat no corta el micrófono por sí solo — `cerrar()` del
@@ -188,9 +210,12 @@ export function VitaChatOverlay({
   // frenar la voz acá, en el handler del botón, cubre el 100% de los
   // casos sin necesitar un efecto que reaccione a `abierto`.
   function cerrarChat() {
-    if (modoVoz) {
+    // Corta también una grabación en curso (Escape con el dedo en el micrófono).
+    apretadoRef.current = false;
+    if (modoVoz || estadoVoz !== "inactivo") {
       detenerVoz();
       cortarHabla();
+      modoVozRef.current = false;
       setModoVoz(false);
       setHablando(false);
     }
@@ -227,59 +252,111 @@ export function VitaChatOverlay({
     alternarSilencio();
   }
 
-  async function alternarModoVoz() {
-    if (silenciada) return;
-    if (modoVoz) {
-      detenerVoz();
-      cortarHabla();
-      setModoVoz(false);
-      setHablando(false);
-      return;
-    }
+  function mostrarAyudaMic() {
+    setAyudaMic(true);
+    if (ayudaMicTimer.current) clearTimeout(ayudaMicTimer.current);
+    ayudaMicTimer.current = setTimeout(() => setAyudaMic(false), 2200);
+  }
 
-    // Tiene que ser lo primero, todavía dentro del gesto sincrónico del
-    // click — después de este punto todo es async (getUserMedia, etc.) y
-    // en Safari/iOS ya sería tarde para desbloquear el motor de voz.
+  // Como WhatsApp: mantener presionado el micrófono graba; al soltar se manda
+  // y vita contesta en voz alta. Un toque corto muestra cómo se usa.
+  async function apretarMic() {
+    // Mientras vita contesta no se graba: el mensaje se perdería (enviar() lo ignora).
+    if (silenciada || enviando || estadoVoz !== "inactivo") return;
+    // Tiene que ser lo primero, todavía dentro del gesto sincrónico — después
+    // todo es async (getUserMedia) y en Safari/iOS ya sería tarde.
     desbloquearVoz();
-
+    cortarHabla();
+    setHablando(false);
+    apretadoRef.current = true;
+    setAyudaMic(false);
+    inicioVozRef.current = new Date().getTime();
     const resultado = await iniciarVoz();
     if (!resultado.ok) {
+      apretadoRef.current = false;
       toast.error(
         resultado.motivo === "permiso-denegado"
-          ? "Necesitamos acceso al micrófono para el modo voz."
+          ? "Necesitamos acceso al micrófono para hablar con vita."
           : "Tu navegador no soporta grabación de voz."
       );
       return;
     }
-    setModoVoz(true);
+    // Lo soltó mientras se abría el micrófono (o mientras pedía permiso).
+    if (!apretadoRef.current) {
+      detenerVoz();
+      mostrarAyudaMic();
+    }
   }
+
+  function soltarMic() {
+    if (!apretadoRef.current) return;
+    apretadoRef.current = false;
+    // Si todavía no graba (se soltó con el permiso abierto) no hubo turno de voz.
+    if (obtenerEstadoVoz() !== "grabando" || new Date().getTime() - inicioVozRef.current < 500) {
+      detenerVoz();
+      mostrarAyudaMic();
+      return;
+    }
+    // Este turno fue por voz: la respuesta se lee en voz alta.
+    modoVozRef.current = true;
+    setModoVoz(true);
+    terminarVoz();
+  }
+
+  // Teclado: mantener Espacio o Enter sobre el micrófono, igual que con el dedo.
+  function teclaMic(e: React.KeyboardEvent, accion: () => void) {
+    if (e.key !== " " && e.key !== "Enter") return;
+    e.preventDefault();
+    if (!e.repeat) accion();
+  }
+
+  // Día (AR) de este render: si cambia con el chat abierto, el hilo se vuelve a cargar.
+  const hoyAR = diaEnAR(new Date().toISOString());
 
   // Carga el hilo (últimos 7 días) y el uso recién la primera vez que se abre, no en cada carga de página (el
   // overlay está siempre montado). `cargadoRef` es un ref (no estado) a propósito: marcarlo no debe disparar un
   // re-render, así que no cae en la regla de "no setState síncrono en un efecto": el estado se actualiza dentro
   // del .then() (async), nunca en el cuerpo del efecto.
   useEffect(() => {
-    if (!abierto || cargadoRef.current) return;
+    if (!abierto || enviando) return;
+    const hoy = hoyAR;
+    if (cargadoRef.current && diaCargadoRef.current === hoy) return;
+    const inicioCarga = new Date().toISOString();
+    // Ya había un hilo cargado de otro día: se rearma desde cero (bienvenida y botones si hoy no hubo charla).
+    const recarga = cargadoRef.current;
     cargadoRef.current = true;
+    diaCargadoRef.current = hoy;
     cargarHiloAction()
       .then((r) => {
         setHiloListo(true);
-        if (r.status !== "success" || r.mensajes.length === 0) return;
-        const guardados = r.mensajes.map(aMensajeUI);
-        if (!hayMensajesDeHoy(guardados, Date.now())) {
+        setDiaHilo(hoy);
+        const guardados = r.status === "success" ? r.mensajes.map(aMensajeUI) : [];
+        if (guardados.length === 0 || !hayMensajesDeHoy(guardados, Date.now())) {
           // Primera vez del día: se queda la bienvenida (vita se sigue acordando: la memoria la arma el servidor).
+          if (recarga) {
+            setMensajes((prev) => [mensajeBienvenida(), ...agregadosDesde(prev, inicioCarga)]);
+            setHayMas(false);
+            setPrefijo(0);
+            setMoodAvatar("idle");
+          }
           return;
         }
         // Si la persona ya escribió mientras cargaba, lo nuevo queda debajo; la bienvenida sobra con historia.
-        setMensajes((prev) => [...guardados, ...prev.filter((m) => !m.bienvenida)]);
-        setHayMas(r.hayMas);
+        setMensajes((prev) => [...guardados, ...agregadosDesde(prev, recarga ? inicioCarga : "")]);
+        setHayMas(r.status === "success" && r.hayMas);
+        if (recarga) setPrefijo(0);
         requestAnimationFrame(() => finRef.current?.scrollIntoView({ behavior: "instant" }));
       })
-      .catch(() => setHiloListo(true));
+      .catch(() => {
+        setHiloListo(true);
+        // Si falla la recarga del día nuevo no queda el esqueleto para siempre; se reintenta al reabrir.
+        setDiaHilo(hoy);
+        diaCargadoRef.current = null;
+      });
     obtenerUsoHoyAction()
       .then(setUso)
       .catch(() => {});
-  }, [abierto]);
+  }, [abierto, enviando, hoyAR]);
 
   // Nudge desde otra pantalla (ej. "¿Cómo te sentís hoy?" de Home) — se
   // suma como si vita lo preguntara, no se auto-envía en nombre del
@@ -340,6 +417,11 @@ export function VitaChatOverlay({
     let huboErrorEvento = false;
     let cortado = false;
     let reintentarAuto: string | null = null; // pedidoId que el servidor pidió reenviar en silencio
+    // Escribió con el hilo de ayer en pantalla: desde acá la charla es de hoy y no se rearma (se perdería lo nuevo).
+    if (diaHilo !== null) {
+      diaCargadoRef.current = diaEnAR(ahora);
+      setDiaHilo(diaEnAR(ahora));
+    }
     if (!auto) setMensajes((prev) =>
       pedidoReintentado
         ? [
@@ -615,9 +697,11 @@ export function VitaChatOverlay({
           : moodAvatar;
 
   const agotado = sinCupo(uso);
-  const vacio = hiloListo && mensajes.length <= 1 && !enviando;
+  // El hilo cargado es de otro día (la app quedó abierta): se ve el "cargando" hasta que se rearma.
+  const hiloDeOtroDia = diaHilo !== null && diaHilo !== diaEnAR(new Date().toISOString());
+  const vacio = hiloListo && mensajes.length <= 1 && !enviando && !hiloDeOtroDia;
   // Si la persona ya escribió mientras cargaba, se ve lo suyo en vez del esqueleto.
-  const esperandoHilo = !hiloListo && mensajes.every((m) => m.bienvenida);
+  const esperandoHilo = (!hiloListo && mensajes.every((m) => m.bienvenida)) || (hiloDeOtroDia && !enviando);
   const ahoraMs = new Date().getTime();
 
   // Subir hasta el borde de arriba trae la página anterior sin tocar un botón (el botón queda de respaldo).
@@ -652,7 +736,7 @@ export function VitaChatOverlay({
               <span className="size-1.5 rounded-full bg-online" />
               {silenciada
                 ? "silenciada · solo texto"
-                : modoVoz
+                : modoVoz || estadoVoz !== "inactivo"
                   ? etiquetaEstadoVoz(estadoVoz, hablando)
                   : "en línea · siempre disponible"}
             </div>
@@ -779,45 +863,75 @@ export function VitaChatOverlay({
           }}
           className="px-3.5 pb-[max(14px,env(safe-area-inset-bottom))] pt-2.5"
         >
-          <div className="flex items-center gap-2 rounded-full bg-card py-1.5 pl-4 pr-1.5 shadow-float">
-            <input
-              value={entrada}
-              onChange={(e) => alCambiarEntrada(e.target.value)}
-              placeholder="Escribí algo…"
-              disabled={enviando || agotado}
-              className="min-w-0 flex-1 bg-transparent py-2 text-[15px] outline-none disabled:opacity-60"
-            />
-            <button
-              type="button"
-              onClick={alternarModoVoz}
-              disabled={silenciada || (agotado && !modoVoz)}
-              aria-pressed={modoVoz}
-              aria-label={
-                silenciada
-                  ? "vita está silenciada"
-                  : modoVoz
-                    ? "Desactivar modo voz"
-                    : "Activar modo voz (manos libres)"
-              }
-              title={silenciada ? "vita está silenciada" : undefined}
-              className={
-                "flex size-9 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-50 " +
-                (modoVoz
-                  ? "bg-primary text-primary-foreground " +
-                    (estadoVoz === "grabando" || hablando ? "animate-pulse" : "")
-                  : "bg-secondary text-slate-brand")
-              }
-            >
-              <VitaIcon name="mic" size={18} />
-            </button>
-            <button
-              type="submit"
-              disabled={!entrada.trim() || enviando || agotado}
-              aria-label="Enviar"
-              className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors disabled:bg-secondary disabled:text-faint"
-            >
-              <VitaIcon name="send" size={18} />
-            </button>
+          <div className="relative">
+          {ayudaMic && (
+            <div role="status" className="absolute -top-11 right-2 rounded-full bg-ink px-3.5 py-2 text-[12.5px] font-bold text-background shadow-card">
+              Mantené presionado para hablar
+            </div>
+          )}
+          <div
+            className={
+              "flex items-center gap-2 rounded-full py-1.5 pl-4 pr-1.5 shadow-float " +
+              (estadoVoz !== "inactivo" ? "bg-chip-teal-bg" : "bg-card")
+            }
+          >
+            {estadoVoz !== "inactivo" ? (
+              <div role="status" aria-live="polite" className="flex min-w-0 flex-1 items-center gap-2.5 py-2">
+                {estadoVoz === "procesando" ? (
+                  <span aria-hidden className="size-4 shrink-0 animate-spin rounded-full border-2 border-primary/25 border-t-primary motion-reduce:animate-none" />
+                ) : (
+                  <span aria-hidden className="size-2.5 shrink-0 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
+                )}
+                <span className="truncate text-[14.5px] font-extrabold text-teal-deep">
+                  {estadoVoz === "procesando" ? "Escribiendo lo que dijiste…" : "Te escucho… soltá para enviar"}
+                </span>
+              </div>
+            ) : (
+              <input
+                value={entrada}
+                onChange={(e) => alCambiarEntrada(e.target.value)}
+                placeholder="Escribí o mantené el micrófono"
+                disabled={enviando || agotado}
+                className="min-w-0 flex-1 bg-transparent py-2 text-[15px] outline-none disabled:opacity-60"
+              />
+            )}
+            {estadoVoz !== "procesando" && (
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  void apretarMic();
+                }}
+                onPointerUp={soltarMic}
+                onPointerCancel={soltarMic}
+                onPointerLeave={soltarMic}
+                onKeyDown={(e) => teclaMic(e, () => void apretarMic())}
+                onKeyUp={(e) => teclaMic(e, soltarMic)}
+                onBlur={soltarMic}
+                onContextMenu={(e) => e.preventDefault()}
+                style={{ touchAction: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
+                disabled={silenciada || agotado || enviando}
+                aria-label={silenciada ? "vita está silenciada" : "Mantené presionado para hablar"}
+                title={silenciada ? "vita está silenciada" : "Mantené presionado para hablar"}
+                className={
+                  "flex size-11 shrink-0 select-none items-center justify-center rounded-full transition-transform disabled:opacity-50 " +
+                  (estadoVoz === "grabando" || estadoVoz === "escuchando" ? "scale-110 bg-primary text-primary-foreground" : "bg-chip-teal-bg text-primary")
+                }
+              >
+                <VitaIcon name="mic" size={18} />
+              </button>
+            )}
+            {estadoVoz === "inactivo" && (
+              <button
+                type="submit"
+                disabled={!entrada.trim() || enviando || agotado}
+                aria-label="Enviar"
+                className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors disabled:bg-secondary disabled:text-faint"
+              >
+                <VitaIcon name="send" size={18} />
+              </button>
+            )}
+          </div>
           </div>
         </form>
       </div>

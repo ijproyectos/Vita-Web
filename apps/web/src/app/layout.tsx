@@ -4,6 +4,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { RegistrarServiceWorker } from "@/components/vita/registrar-service-worker";
 import { AvisoVersionNueva } from "@/components/vita/aviso-version-nueva";
 import { ReportarVitals } from "@/components/vita/reportar-vitals";
+import { SCRIPT_SPLASH, SplashInicio } from "@/components/vita/splash-inicio";
 import "./globals.css";
 
 // Marca "vita." (Cuidado claro): Plus Jakarta Sans para todo, 500-800.
@@ -36,8 +37,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="es"
       className={`${jakarta.variable} h-full antialiased`}
+      // SCRIPT_SPLASH agrega clases antes de hidratar.
+      suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col">
+        <script dangerouslySetInnerHTML={{ __html: SCRIPT_SPLASH }} />
+        <SplashInicio />
         {children}
         <Toaster />
         <RegistrarServiceWorker />

@@ -6,20 +6,23 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { IconoTilde } from "@/components/vita/auth-ui";
 import { guardarUsoAppAction, omitirIntroAction } from "../actions";
-import type { UsoApp } from "@/lib/perfil/tipos";
+import { usoDeSeleccion, type OpcionCuidar } from "@/lib/onboarding/uso-app";
 
-// "¿Cómo vas a usar Vita?" (V7 `isUse`): dos tarjetas con ícono y radio,
-// CTA gris hasta elegir. "Para mi familia" guarda `cuido`; `ambos` se llega
-// desde el chat ("¿Querés sumarte vos también?"). Este es el primer paso
+// "¿A quién querés cuidar con vita?": dos casillas, se puede marcar una o las
+// dos (antes eran "Para mí" / "Para mi familia" excluyentes y no se entendía
+// qué elegir si uno se cuida Y cuida a alguien). A mí = `yo`, familia =
+// `cuido`, las dos = `ambos`. CTA gris hasta marcar alguna. Es el primer paso
 // después del login, así que no hay "volver": en su lugar "Omitir" salta la
 // intro y va directo a cargar datos (omitirIntroAction).
-const OPCIONES: { valor: UsoApp; titulo: string; sub: string; icon: string }[] = [
-  { valor: "yo", titulo: "Para mí", sub: "Mis remedios, turnos y controles", icon: "user" },
-  { valor: "cuido", titulo: "Para mi familia", sub: "Papás, hijos, pareja… y vos si querés", icon: "users" },
+const OPCIONES: { valor: OpcionCuidar; titulo: string; sub: string; icon: string }[] = [
+  { valor: "yo", titulo: "A mí", sub: "Mis remedios, turnos y controles", icon: "user" },
+  { valor: "familia", titulo: "A alguien de mi familia", sub: "Mamá, papá, hijos, pareja o alguien que cuido", icon: "users" },
 ];
 
 export function FormularioParaQuien({ nombre }: { nombre: string | null }) {
-  const [seleccion, setSeleccion] = useState<UsoApp | null>(null);
+  const [marcadas, setMarcadas] = useState<OpcionCuidar[]>([]);
+  const seleccion = usoDeSeleccion(marcadas);
+  const alternar = (o: OpcionCuidar) => setMarcadas((m) => (m.includes(o) ? m.filter((x) => x !== o) : [...m, o]));
   const [pendiente, startTransition] = useTransition();
   const [omitiendo, startOmitir] = useTransition();
 
@@ -45,18 +48,19 @@ export function FormularioParaQuien({ nombre }: { nombre: string | null }) {
       </div>
 
       <div className="mt-7 text-[15px] font-semibold text-slate-brand">{nombre ? `Hola, ${nombre}` : "Hola"}</div>
-      <h1 className="mt-1.5 font-heading text-[28px] font-extrabold leading-[1.12] tracking-[-0.04em]">¿Cómo vas a usar Vita?</h1>
+      <h1 className="mt-1.5 font-heading text-[28px] font-extrabold leading-[1.12] tracking-[-0.04em]">¿A quién querés cuidar con vita?</h1>
+      <p className="mt-2 text-[15px] font-medium text-slate-brand">Podés elegir las dos.</p>
 
-      <div className="mt-[26px] flex flex-col gap-3" role="radiogroup" aria-label="¿Cómo vas a usar Vita?">
+      <div className="mt-[22px] flex flex-col gap-3" role="group" aria-label="¿A quién querés cuidar con vita?">
         {OPCIONES.map((op) => {
-          const sel = seleccion === op.valor;
+          const sel = marcadas.includes(op.valor);
           return (
             <button
               key={op.valor}
               type="button"
-              role="radio"
+              role="checkbox"
               aria-checked={sel}
-              onClick={() => setSeleccion(op.valor)}
+              onClick={() => alternar(op.valor)}
               className={cn(
                 "flex items-center gap-3.5 rounded-[22px] bg-card p-[18px] text-left transition-shadow",
                 sel ? "shadow-[0_0_0_2px_var(--primary),0_6px_20px_color-mix(in_srgb,var(--primary)_15%,transparent)]" : "shadow-card"
@@ -71,7 +75,7 @@ export function FormularioParaQuien({ nombre }: { nombre: string | null }) {
               </div>
               <div
                 className={cn(
-                  "flex size-6 shrink-0 items-center justify-center rounded-full border-2 text-primary-foreground transition-colors",
+                  "flex size-6 shrink-0 items-center justify-center rounded-[7px] border-2 text-primary-foreground transition-colors",
                   sel ? "border-primary bg-primary" : "border-line-strong bg-card"
                 )}
               >

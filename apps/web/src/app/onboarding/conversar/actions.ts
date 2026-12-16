@@ -1,6 +1,5 @@
 "use server";
 
-import { ErrorEntradaMedicamento, ErrorHorarioMedicamentoDuplicado, mensajeSeguroMedicamento } from "@/lib/medicamentos/duplicados";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/dal";
@@ -8,15 +7,10 @@ import * as perfilNucleo from "@/lib/perfil/nucleo";
 import * as familiaNucleo from "@/lib/familia/nucleo";
 import { rolSobre } from "@/lib/familia/perfil-activo";
 import { COLORES_PERFIL, type ColorPerfil } from "@/lib/familia/tipos";
-import * as medicamentosNucleo from "@/lib/medicamentos/nucleo";
-import * as turnosNucleo from "@/lib/turnos/nucleo";
-import { extraerNacimiento, extraerNombreNacimiento } from "@/lib/onboarding/extraer";
-import { combinarPartes, leerEdad, leerPartesFecha, resolverNacimiento, type PartesFecha } from "@/lib/onboarding/nacimiento";
+import { extraerNacimiento } from "@/lib/onboarding/extraer";
+import { leerEdad, leerPartesFecha, resolverNacimiento, type PartesFecha } from "@/lib/onboarding/nacimiento";
 import { fechaISOEnAR } from "@/lib/rutina/formato";
-import { MEDICIONES_EN_CASA, type MedicionesEnCasa } from "@/lib/perfil/tipos";
-import type { ConComida } from "@/lib/medicamentos/tipos";
-import { normalizarTomas } from "@/lib/medicamentos/formulario";
-import type { IndicacionComida } from "@/lib/medicamentos/comidas";
+import { altaDesdeFormulario } from "@/lib/medicamentos/alta-formulario";
 
 // Server Actions del onboarding conversacional nuevo — nunca lanzan (mismo
 // criterio que ../actions.ts), cada una atrapa lo que su función de
@@ -24,42 +18,9 @@ import type { IndicacionComida } from "@/lib/medicamentos/comidas";
 
 export type EstadoAccion = { status: "success" } | { status: "error"; message: string };
 
-// --- Paso "persona": relación + nombre/edad -------------------------------
-
-export type ResultadoExtraerNombreNacimiento =
-  | { status: "success"; nombre: string; partes: PartesFecha; edad: number | null }
-  | { status: "error"; message: string };
-
-/**
- * Extrae nombre + nacimiento (fecha, año o edad) de la respuesta en texto
- * libre (ya tipeada, ya transcripta de audio). Lo que dice el lector
- * determinista ("12/3/1950") manda sobre el modelo. No crea nada: la UI valida
- * (`resolverNacimiento`) y recién después llama a `crearPerfilFamiliarAction`.
- * Si la extracción falla o no reconoce un nombre, la UI cae a un mini-form
- * manual en vez de perder lo que la persona dijo.
- */
-export async function extraerNombreNacimientoAction(texto: string, relacion: string): Promise<ResultadoExtraerNombreNacimiento> {
-  const usuario = await requireUser();
-  if (typeof texto !== "string") return { status: "error", message: "Texto inválido." };
-  const resultado = await extraerNombreNacimiento(usuario.id, texto, typeof relacion === "string" ? relacion : "");
-
-  if (!resultado.ok) {
-    return { status: "error", message: resultado.error };
-  }
-  if (!resultado.datos.nombre) {
-    return { status: "error", message: "No pudimos reconocer un nombre en lo que escribiste." };
-  }
-
-  const hoy = fechaISOEnAR();
-  const directas = leerPartesFecha(texto, hoy);
-  const { nombre, edad, dia, mes, anio } = resultado.datos;
-  return {
-    status: "success",
-    nombre,
-    partes: combinarPartes({ dia, mes, anio }, directas),
-    edad: leerEdad(texto) ?? edad,
-  };
-}
+// --- Nacimiento ------------------------------------------------------------
+// (El nombre de la persona a cargo ya no pasa por el modelo: se lee en el
+// cliente con nombreEscrito y la fecha se elige con la rueda.)
 
 export type ResultadoLeerNacimiento = { status: "success"; partes: PartesFecha; edad: number | null } | { status: "error"; message: string };
 
@@ -232,55 +193,19 @@ export async function guardarNacimientoAction(
 
 // --- Medicamentos (compartido por el tab de la persona y el de "vos") ----
 
-export type DatosMedicamentoConfirmado = {
-  nombre: string;
-  dosis: string | null;
-  unidad: string;
-  frecuencia: string | null;
-  tomas: { hora: string; conComida: ConComida; indicacion?: IndicacionComida | null }[];
-};
-
 /**
- * Guarda un medicamento ya confirmado — escritura DIRECTA a `medicamentos`
- * reales, del propio usuario (tab "Vos") o de la persona a cargo (`personaId`):
- * reutiliza `agregarMultiMomento`, la misma función que usa el resto de la
- * app, nunca se reimplementa la creación.
+ * Alta de un remedio desde el formulario de "Agregar medicamento" (el mismo
+ * widget de la app, dentro de la charla). `personaId` llega como campo oculto
+ * y se autoriza acá (`destinoDeEscritura`); el guardado es el de la app
+ * (`altaDesdeFormulario`), nunca se reimplementa.
  */
-export async function guardarMedicamentoPropioAction(datos: DatosMedicamentoConfirmado, personaId?: string): Promise<EstadoAccion> {
+export async function crearMedicamentoCharlaAction(_prev: EstadoAccion | { status: "idle" }, formData: FormData): Promise<EstadoAccion> {
   const usuario = await requireUser();
+  const personaId = String(formData.get("personaId") ?? "") || undefined;
   const destino = await destinoDeEscritura(usuario.id, personaId);
   if (!destino.ok) return { status: "error", message: destino.message };
-  const supabase = await createClient();
-
-  // Borde del sistema: las tomas vienen del cliente, se validan como `leerTomas`.
-  const nombre = typeof datos.nombre === "string" ? datos.nombre.trim() : "";
-  if (!nombre) return { status: "error", message: "Falta el nombre del remedio." };
-  const dosis = typeof datos.dosis === "string" ? datos.dosis.trim() : "";
-  const unidad = typeof datos.unidad === "string" ? datos.unidad.trim() : "";
-  let tomas: ReturnType<typeof normalizarTomas>;
-  try {
-    tomas = normalizarTomas(Array.isArray(datos.tomas) ? datos.tomas : []);
-  } catch (e) {
-    return { status: "error", message: mensajeSeguroMedicamento(e, "Revisá los horarios.") };
-  }
-  if (tomas.length === 0) return { status: "error", message: "Falta al menos un horario." };
-
-  try {
-    await medicamentosNucleo.agregarMultiMomento(supabase, destino.id, {
-      nombre,
-      dosis: dosis || null,
-      unidad: unidad || "mg",
-      tomas,
-      frecuencia: datos.frecuencia,
-    });
-  } catch (e) {
-    if (e instanceof ErrorHorarioMedicamentoDuplicado || e instanceof ErrorEntradaMedicamento) {
-      return { status: "error", message: e.message };
-    }
-    return errorAmigable("guardarMedicamentoPropioAction", e);
-  }
-
-  return { status: "success" };
+  const r = await altaDesdeFormulario(await createClient(), destino.id, formData);
+  return r.status === "error" ? r : { status: "success" };
 }
 
 // --- Salud (condiciones, alergias, turno, mediciones) -----------------------
@@ -319,54 +244,6 @@ export async function guardarAlergiasPropiasAction(alergias: string[], personaId
     }
   } catch (e) {
     return errorAmigable("guardarAlergiasPropiasAction", e);
-  }
-  return { status: "success" };
-}
-
-// `fecha` es "YYYY-MM-DD" exacta (la elige la persona en el chat): como
-// todavía no hay editar/eliminar turnos, nunca se guarda una fecha aproximada.
-export async function guardarTurnoPropioAction(
-  datos: {
-    especialidad: string;
-    fecha: string;
-    hora: string;
-    lugar: string | null;
-  },
-  personaId?: string
-): Promise<EstadoAccion> {
-  const usuario = await requireUser();
-  const destino = await destinoDeEscritura(usuario.id, personaId);
-  if (!destino.ok) return { status: "error", message: destino.message };
-  const supabase = await createClient();
-
-  const especialidad = typeof datos?.especialidad === "string" ? datos.especialidad.trim() : "";
-  if (!especialidad) return { status: "error", message: "Faltan datos del turno." };
-
-  try {
-    await turnosNucleo.agregar(supabase, destino.id, {
-      especialidad,
-      fecha: String(datos.fecha),
-      hora: String(datos.hora),
-      lugar: typeof datos.lugar === "string" ? datos.lugar.trim() || null : null,
-    });
-  } catch (e) {
-    return errorAmigable("guardarTurnoPropioAction", e);
-  }
-  return { status: "success" };
-}
-
-// "¿Te medís la presión o el azúcar en casa?" (031). Si la columna no existe
-// todavía, el núcleo lo omite sin error.
-export async function guardarMedicionesEnCasaAction(valor: MedicionesEnCasa, personaId?: string): Promise<EstadoAccion> {
-  const usuario = await requireUser();
-  if (!MEDICIONES_EN_CASA.includes(valor)) return { status: "error", message: "Respuesta inválida." };
-  const destino = await destinoDeEscritura(usuario.id, personaId);
-  if (!destino.ok) return { status: "error", message: destino.message };
-  const supabase = await createClient();
-  try {
-    await perfilNucleo.guardarMedicionesEnCasa(supabase, destino.id, valor);
-  } catch (e) {
-    return errorAmigable("guardarMedicionesEnCasaAction", e);
   }
   return { status: "success" };
 }

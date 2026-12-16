@@ -11,7 +11,8 @@ import { cn } from "@/lib/utils";
 import { separarDosis } from "@/lib/inventario/tipos";
 import { FilaCuando, FilaStock, HojaCuando, HojaCuantoQueda, SelectForma } from "@/components/vita/campos-medicamento";
 import { ajustarTomas, type TomaForm } from "@/lib/medicamentos/comidas";
-import { CUANDO_INICIAL, fechaFinDe, fechaHoyAR, type CuandoForm } from "@/lib/medicamentos/cuando";
+import { CUANDO_INICIAL, fechaFinDe, fechaHoyAR, reglaDeCuando, type CuandoForm } from "@/lib/medicamentos/cuando";
+import { tomasPorDia } from "@/lib/medicamentos/frecuencia";
 import {
   CONFIG_FORMA,
   consumoDeToma,
@@ -98,7 +99,7 @@ export function FormularioMedicamento({
   const config = CONFIG_FORMA[forma];
   const consumoPorDia =
     tomas.reduce((total, t) => total + consumoDeToma(forma, t.cantidad ?? config.porDefecto), 0) *
-    (cuando.dias.length > 0 ? cuando.dias.length / 7 : 1);
+    tomasPorDia({ dias_recurrentes: cuando.dias, ...reglaDeCuando(cuando) });
 
   // "500 mg" -> dosis "500" + unidad "mg"; si no se entiende la unidad queda el texto entero.
   const dosis = separarDosis(dosisTexto);
@@ -130,9 +131,15 @@ export function FormularioMedicamento({
       <input type="hidden" name="forma" value={forma} />
       <input type="hidden" name="frecuencia" value={frecuenciaDeTomas(tomas.length)} />
       <input type="hidden" name="fechaFin" value={fechaFin ?? ""} />
-      {cuando.dias.map((d) => (
-        <input key={d} type="hidden" name="dia" value={d} />
-      ))}
+      {cuando.cada ? (
+        <>
+          <input type="hidden" name="intervaloCantidad" value={cuando.cada.cantidad} />
+          <input type="hidden" name="intervaloUnidad" value={cuando.cada.unidad} />
+          <input type="hidden" name="intervaloDesde" value={cuando.cada.desde} />
+        </>
+      ) : (
+        cuando.dias.map((d) => <input key={d} type="hidden" name="dia" value={d} />)
+      )}
       {stock !== null && (
         <>
           <input type="hidden" name="stockInicial" value={stock} />
@@ -229,7 +236,7 @@ export function FormularioMedicamento({
       {mostrarStock && (
         <FilaStock forma={forma} stock={stock} consumoPorDia={consumoPorDia} onClick={() => setHojaStock(true)} />
       )}
-      <HojaCuando abierto={hojaCuando} valor={cuando} onCambio={setCuando} onCerrar={() => setHojaCuando(false)} />
+      <HojaCuando abierto={hojaCuando} valor={cuando} onCambio={setCuando} onCerrar={() => setHojaCuando(false)} conIntervalo />
       <HojaCuantoQueda
         abierto={hojaStock}
         forma={forma}

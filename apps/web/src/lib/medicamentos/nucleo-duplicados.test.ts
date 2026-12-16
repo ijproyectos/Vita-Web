@@ -52,6 +52,27 @@ function baseFalsa(filas: Medicamento[] = [], falloLectura = false, falloEscritu
 
 beforeEach(() => vi.mocked(buscarInventarioId).mockReset());
 
+describe("quitar el intervalo", () => {
+  const conIntervalo = () => fila({ intervalo_cantidad: 2, intervalo_unidad: "meses", fecha_inicio: "2026-12-20" });
+  const edicion = { nombre: "Losartán", dosis: "50", unidad: "mg", intervalo: null, tomas: [{ id: "m1", hora: "08:00", conComida: "con" as const }] };
+
+  it("limpia fecha_inicio al editar el horario", async () => {
+    const db = baseFalsa([conIntervalo()]);
+    await actualizarHorario(db.cliente, "persona", "m1", { intervalo: null });
+    expect(db.mutaciones.at(-1)?.valores).toMatchObject({ intervalo_cantidad: null, fecha_inicio: null });
+  });
+  it("limpia fecha_inicio al editar el medicamento", async () => {
+    const db = baseFalsa([conIntervalo()]);
+    await actualizarGrupo(db.cliente, "persona", ["m1"], edicion);
+    expect(db.mutaciones.at(-1)?.valores).toMatchObject({ intervalo_cantidad: null, fecha_inicio: null });
+  });
+  it("no toca una fecha_inicio que no venía de un intervalo", async () => {
+    const db = baseFalsa([fila({ intervalo_cantidad: null, intervalo_unidad: null, fecha_inicio: "2026-01-05" })]);
+    await actualizarGrupo(db.cliente, "persona", ["m1"], edicion);
+    expect(db.mutaciones.at(-1)?.valores).not.toHaveProperty("fecha_inicio");
+  });
+});
+
 describe("núcleo impide duplicados antes de mutar", () => {
   it.each([undefined, "100", "50"])("dosis %s no evade un duplicado", async (dosis) => {
     const db = baseFalsa([fila()]);

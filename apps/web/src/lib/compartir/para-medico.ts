@@ -4,14 +4,13 @@
 // el PDF y el link muestren lo mismo. Si cambia una, cambiar la otra.
 import { formatearNumero, formatearValor, metaDe, esTipoRegistrable, ETIQUETA_CONTEXTO, esContextoGlucemia } from "@/lib/mediciones/tipos";
 import type { MedicionParaMedico, ResumenProfesional } from "./tipos";
+import { tocaEnFecha } from "@/lib/medicamentos/frecuencia";
 
 export const DIAS_CUMPLIMIENTO = 14;
 export const DIAS_MEDICIONES = 30;
 const MAX_ESTUDIOS = 5;
 const MAX_MEDICIONES = 60;
 const ULTIMAS_POR_METRICA = 5;
-// Igual que `dias_recurrentes` (sin tildes). getUTCDay: 0 = domingo.
-const DIAS_SEMANA = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"];
 
 export type PerfilParaMedico = {
   nombre?: string | null;
@@ -46,6 +45,10 @@ export type MedicamentoParaMedico = {
   inventario_id?: string | null;
   /** Fecha AR de alta "YYYY-MM-DD" (desde `created_at`). */
   alta: string;
+  /** Migración 066 ("cada cierto tiempo"); ausentes = por días de la semana. */
+  fecha_inicio?: string | null;
+  intervalo_cantidad?: number | null;
+  intervalo_unidad?: string | null;
 };
 
 export type EstudioParaMedico = {
@@ -73,12 +76,6 @@ function edadEnAnios(nacimiento: string, hoy: string): number | null {
 
 function vigente(m: MedicamentoParaMedico, dia: string): boolean {
   return !m.fecha_fin || dia <= m.fecha_fin.slice(0, 10);
-}
-
-function aplicaElDia(m: MedicamentoParaMedico, dia: string): boolean {
-  const dias = m.dias_recurrentes ?? [];
-  if (dias.length === 0) return true;
-  return dias.includes(DIAS_SEMANA[new Date(`${dia}T12:00:00Z`).getUTCDay()]);
 }
 
 function valoresDeEstudio(v: unknown): { nombre: string; valor: string }[] {
@@ -114,6 +111,9 @@ export function armarResumenParaMedico(args: {
       hora: m.hora_programada.slice(0, 5),
       momento: m.momento_dia as ResumenProfesional["medicamentos"][number]["momento"],
       dias: m.dias_recurrentes ?? [],
+      intervalo_cantidad: m.intervalo_cantidad ?? null,
+      intervalo_unidad: m.intervalo_unidad ?? null,
+      fecha_inicio: m.fecha_inicio ?? null,
       con_comida: m.con_comida ?? "",
       frecuencia: m.frecuencia ?? null,
       duracion: m.duracion ?? null,
@@ -126,7 +126,7 @@ export function armarResumenParaMedico(args: {
   const tomadasPorDia = new Map<string, number>();
   for (const f of args.tomadas) tomadasPorDia.set(f, (tomadasPorDia.get(f) ?? 0) + 1);
   const porDia = Array.from({ length: DIAS_CUMPLIMIENTO }, (_, i) => restarDias(hoy, DIAS_CUMPLIMIENTO - 1 - i)).map((fecha) => {
-    const programadas = args.medicamentos.filter((m) => m.alta <= fecha && vigente(m, fecha) && aplicaElDia(m, fecha)).length;
+    const programadas = args.medicamentos.filter((m) => m.alta <= fecha && tocaEnFecha(m, fecha)).length;
     return { fecha, programadas, tomadas: Math.min(tomadasPorDia.get(fecha) ?? 0, programadas) };
   });
   const programadas = porDia.reduce((s, d) => s + d.programadas, 0);

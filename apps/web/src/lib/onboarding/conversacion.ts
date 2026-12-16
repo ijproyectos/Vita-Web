@@ -8,7 +8,9 @@
 // que decide qué falta preguntar a partir de lo que ya se sabe.
 import type { Nacimiento } from "./nacimiento";
 
-export type PasoConversacion = "nacimiento" | "condiciones" | "alergias" | "remedios" | "turnos" | "mediciones";
+// Turnos y mediciones no se preguntan en la charla (decisión 2026-12-14): Inicio
+// los ofrece después en "vita te puede recordar…".
+export type PasoConversacion = "nacimiento" | "condiciones" | "alergias" | "remedios";
 
 export type EstadoPersona = {
   /** Lo que se sabe del nacimiento (null = nunca se preguntó). */
@@ -19,8 +21,6 @@ export type EstadoPersona = {
   condiciones: string[] | null;
   alergias: string[] | null;
   remediosRespondido: boolean;
-  turnosRespondido: boolean;
-  medicionesRespondido: boolean;
 };
 
 export function estadoVacio(): EstadoPersona {
@@ -30,8 +30,6 @@ export function estadoVacio(): EstadoPersona {
     condiciones: null,
     alergias: null,
     remediosRespondido: false,
-    turnosRespondido: false,
-    medicionesRespondido: false,
   };
 }
 
@@ -57,8 +55,6 @@ export function mezclarEstado(actual: EstadoPersona, parcial: Partial<EstadoPers
     condiciones: unir(actual.condiciones, parcial.condiciones),
     alergias: unir(actual.alergias, parcial.alergias),
     remediosRespondido: actual.remediosRespondido || Boolean(parcial.remediosRespondido),
-    turnosRespondido: actual.turnosRespondido || Boolean(parcial.turnosRespondido),
-    medicionesRespondido: actual.medicionesRespondido || Boolean(parcial.medicionesRespondido),
   };
 }
 
@@ -76,8 +72,6 @@ export function proximoPaso(e: EstadoPersona): PasoConversacion | null {
   if (e.condiciones === null) return "condiciones";
   if (e.alergias === null) return "alergias";
   if (!e.remediosRespondido) return "remedios";
-  if (!e.turnosRespondido) return "turnos";
-  if (!e.medicionesRespondido) return "mediciones";
   return null;
 }
 
@@ -86,7 +80,6 @@ type PerfilConocido = {
   edad_rango?: string | null;
   condiciones?: { label: string }[] | null;
   alergias?: string[] | null;
-  mediciones_en_casa?: string | null;
 };
 
 /**
@@ -96,7 +89,7 @@ type PerfilConocido = {
  */
 export function estadoDesdePerfil(
   perfil: PerfilConocido | null,
-  extras: { tieneRemedios: boolean; tieneTurnos: boolean },
+  extras: { tieneRemedios: boolean },
   hoyISO: string
 ): EstadoPersona {
   let estado = estadoVacio();
@@ -117,36 +110,11 @@ export function estadoDesdePerfil(
   if (condiciones.length > 0) estado = mezclarEstado(estado, { condiciones });
   if ((perfil.alergias ?? []).length > 0) estado = mezclarEstado(estado, { alergias: perfil.alergias ?? [] });
   if (extras.tieneRemedios) estado = { ...estado, remediosRespondido: true };
-  if (extras.tieneTurnos) estado = { ...estado, turnosRespondido: true };
-  if (perfil.mediciones_en_casa) estado = { ...estado, medicionesRespondido: true };
   return estado;
 }
 
-// --- Listas editables (remedios, turnos) -----------------------------------
+// --- Nombres de remedios -----------------------------------------------------
 
-/** Un elemento de una lista que se confirma toda junta antes de guardar. */
-export type ItemLista<T> = { id: string; datos: T; guardado: boolean; error?: string };
-
-export function agregarItem<T>(lista: ItemLista<T>[], id: string, datos: T): ItemLista<T>[] {
-  return [...lista, { id, datos, guardado: false }];
-}
-
-/** Quita un elemento todavía no guardado; uno ya guardado se queda (ya existe en la base). */
-export function quitarItem<T>(lista: ItemLista<T>[], id: string): ItemLista<T>[] {
-  return lista.filter((i) => i.id !== id || i.guardado);
-}
-
-export function marcarResultado<T>(lista: ItemLista<T>[], id: string, resultado: { ok: true } | { ok: false; error: string }): ItemLista<T>[] {
-  return lista.map((i) => (i.id !== id ? i : resultado.ok ? { ...i, guardado: true, error: undefined } : { ...i, error: resultado.error }));
-}
-
-export function pendientesDeGuardar<T>(lista: ItemLista<T>[]): ItemLista<T>[] {
-  return lista.filter((i) => !i.guardado);
-}
-
-// --- Cantidad de remedios -----------------------------------------------------
-
-const NUMEROS: Record<string, number> = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10 };
 export const MAXIMO_REMEDIOS_POR_CHARLA = 12;
 
 function capitalizar(texto: string): string {
@@ -154,11 +122,14 @@ function capitalizar(texto: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
+// Una coma entre dos cifras es el decimal de una dosis ("0,5 mg"), no separa remedios.
+const SEPARADOR_REMEDIOS = /(?<!\d),|,(?!\d)|:(?!\d)|[;\n]|\s+y\s+|\s+e\s+/i;
+
 /** "Losartán, Metformina y Aspirina" -> 3 nombres, sin repetidos y con mayúscula. */
 export function separarNombresRemedios(texto: string): string[] {
   const vistos = new Set<string>();
   const nombres: string[] = [];
-  for (const crudo of texto.split(/[,;\n]|\s+y\s+|\s+e\s+/i)) {
+  for (const crudo of texto.split(SEPARADOR_REMEDIOS)) {
     const nombre = capitalizar(crudo.replace(/^\s*(el|la|los|las)\s+/i, ""));
     const clave = nombre.toLowerCase();
     if (!nombre || vistos.has(clave)) continue;
@@ -168,18 +139,108 @@ export function separarNombresRemedios(texto: string): string[] {
   return nombres.slice(0, MAXIMO_REMEDIOS_POR_CHARLA);
 }
 
-export type LecturaCantidad = { tipo: "cantidad"; total: number } | { tipo: "lista"; nombres: string[] } | { tipo: "ilegible" };
+// --- Remedios dictados -------------------------------------------------------
 
-/** Respuesta a "¿Cuántos remedios toma?": un número ("3", "dos") o directamente la lista de nombres. */
-export function leerCantidadRemedios(texto: string): LecturaCantidad {
-  const t = texto.trim().toLowerCase().replace(/[.!¡¿?]/g, "");
-  if (!t) return { tipo: "ilegible" };
-  const numero = t.match(/^(\d{1,2})(?:\s+(?:remedios?|medicamentos?|pastillas?))?$/) ?? t.match(/^(un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)(?:\s+(?:remedios?|medicamentos?))?$/);
-  if (numero) {
-    const total = /^\d/.test(numero[1]) ? Number(numero[1]) : NUMEROS[numero[1]];
-    return total >= 1 && total <= MAXIMO_REMEDIOS_POR_CHARLA ? { tipo: "cantidad", total } : { tipo: "ilegible" };
+export type RemedioDictado = { nombre: string; dosis: string };
+
+const DOSIS_DICTADA = /\b(?:de\s+)?(\d+(?:[.,]\d+)*)\s*(mg|mcg|µg|g|ml|ui|miligramos?|microgramos?|gramos?|mililitros?)\b/i;
+const UNIDAD_CORTA: Record<string, string> = { miligramo: "mg", miligramos: "mg", microgramo: "mcg", microgramos: "mcg", "µg": "mcg", gramo: "g", gramos: "g", mililitro: "ml", mililitros: "ml" };
+// Lo que se dice antes o después del nombre y no es el remedio.
+const RELLENO_INICIO = /^\s*(?:(?:yo\s+)?(?:s[ií]|no(?=\s+(?:solo|solamente))|pero|solo|solamente|[uú]nicamente|tengo|tiene|tomo|toma|tomás|tomamos|toman|también|tambien|además|ademas|y|un|una|el|la|los|las)\s+)+/i;
+const RELLENO_FIN = /\s+(?:a\s+la\s+(?:mañana|manana|tarde|noche)|al\s+mediod[ií]a|a\s+la\s+hora\s+de\s+\w+|antes\s+de\s+\w+|despu[eé]s\s+de\s+\w+|con\s+(?:el|la)\s+\w+|todos\s+los\s+d[ií]as|cada\s+\w+(?:\s+\w+)?|por\s+(?:la|el)\s+\w+|una\s+vez.*|dos\s+veces.*|\d+\s+veces.*)$/i;
+
+// Dosis que no se pueden escribir como un solo número: fracciones ("1/2 mg"), combinadas ("160/12.5 mg") y
+// concentraciones ("100 mg/ml"). Se sacan del nombre y la dosis queda vacía, para completarla en la tarjeta.
+const UNIDAD = "(?:mg|mcg|µg|g|ml|ui|miligramos?|microgramos?|gramos?|mililitros?)(?![\\p{L}\\d])";
+const NUMERO = "\\d+(?:[.,]\\d+)*";
+const DOSIS_COMPUESTA = new RegExp(
+  `(?:\\bde\\s+)?(?<![\\p{L}\\d])(?:(?:${NUMERO}\\s*)?[½¼¾](?:\\s*${UNIDAD})?|${NUMERO}(?:\\s*${UNIDAD})?(?:\\s*[\\/+]\\s*(?:${NUMERO}(?:\\s*${UNIDAD})?|${UNIDAD}))+)(?:\\s*(?:comprimidos?|pastillas?|comp)(?![\\p{L}]))?`,
+  "iu"
+);
+
+const PALABRAS_NO = new Set(["no", "nop", "nada", "ningun", "ninguno", "ninguna"]);
+const PALABRAS_SI = new Set(["si", "sip", "claro", "dale", "ok", "okey", "bueno", "tengo", "tiene", "tenemos", "tomo", "toma", "tomamos", "varios", "varias", "algunos", "algunas", "uno"]);
+// Acompañan una respuesta sin cambiarla ("nada por ahora, gracias", "no sé").
+const PALABRAS_DE_MAS = new Set(["gracias", "por", "ahora", "momento", "el", "la", "lo", "se", "me", "yo", "todavia", "aun", "hoy", "creo", "que", "mas", "un", "una", "de", "remedio", "remedios", "medicamento", "medicamentos", "pastilla", "pastillas"]);
+const FRASE_NEGATIVA = /^(?:no (?:tomo|toma|tomamos|tengo|tiene|se|me|recuerdo)|nada|ningun[oa]?)\b/;
+
+function sinAcentos(texto: string): string {
+  return texto
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function soloPalabrasDeRespuesta(palabras: string[]): boolean {
+  return palabras.length > 0 && palabras.every((p) => PALABRAS_NO.has(p) || PALABRAS_SI.has(p) || PALABRAS_DE_MAS.has(p));
+}
+
+/** "No", "nada por ahora", "sí, varios"… son respuestas a la pregunta. Con cualquier otra palabra, null. */
+export function leerRespuestaRemedios(texto: string): "no" | "si" | null {
+  const palabras = sinAcentos(texto).split(" ").filter(Boolean);
+  if (!soloPalabrasDeRespuesta(palabras)) return null;
+  if (palabras.some((p) => PALABRAS_NO.has(p))) return "no";
+  return palabras.some((p) => PALABRAS_SI.has(p)) ? "si" : null;
+}
+
+/** Trozo de lo dictado que no puede ser el nombre de un remedio. */
+function noEsRemedio(trozo: string): boolean {
+  const t = sinAcentos(trozo);
+  return soloPalabrasDeRespuesta(t.split(" ").filter(Boolean)) || FRASE_NEGATIVA.test(t);
+}
+
+/**
+ * Qué hacer cuando contestan "no" a los remedios. Con la tarjeta abierta y remedios dictados no se cierra:
+ * los que falten guardar se perderían sin avisar.
+ */
+export function accionAlDecirNo(tarjetaAbierta: boolean, dictados: number): "sin-remedios" | "cerrar-tarjeta" | "seguir-en-tarjeta" {
+  if (!tarjetaAbierta) return "sin-remedios";
+  return dictados > 0 ? "seguir-en-tarjeta" : "cerrar-tarjeta";
+}
+
+/**
+ * Lo que la persona dicta o escribe cuando le preguntan por sus remedios:
+ * "Tomo Losartán de 50 mg a la mañana y Metformina 850" -> [{Losartán, 50 mg},
+ * {Metformina, ""}]. Solo separa nombres y una dosis con unidad; la hora, los
+ * días y lo demás se completan en la tarjeta. Sin IA (instantáneo).
+ */
+export function leerRemediosDictados(texto: string): RemedioDictado[] {
+  // El punto entre cifras es decimal ("0.5 mg") y ".5" es "0,5": no se borran.
+  const limpio = texto
+    .replace(/(^|\s)[.,](?=\d)/g, "$10,")
+    .replace(/(?<!\d)\.|\.(?!\d)|[!¡¿?]/g, " ")
+    .replace(/\s+/g, " ");
+  const vistos = new Set<string>();
+  const salida: RemedioDictado[] = [];
+  for (const trozo of separarNombresRemedios(limpio)) {
+    if (noEsRemedio(trozo)) continue;
+    let resto = trozo;
+    let dosis = "";
+    const compuesta = resto.match(DOSIS_COMPUESTA);
+    const d = compuesta ? null : resto.match(DOSIS_DICTADA);
+    if (compuesta) resto = resto.replace(compuesta[0], " ");
+    if (d) {
+      const unidad = UNIDAD_CORTA[d[2].toLowerCase()] ?? d[2].toLowerCase();
+      // "1.000 UI" son mil; "1.125 mg" no se sabe (¿mil o decimal?) y la dosis queda para completar.
+      const conPunto = /^[1-9]\d{0,2}(\.\d{3})+$/.test(d[1]);
+      const sonMiles = conPunto && (unidad === "ui" || /\.(000|500)$/.test(d[1]));
+      if (!conPunto || sonMiles) dosis = `${sonMiles ? d[1].replace(/\./g, "") : d[1].replace(".", ",")} ${unidad}`;
+      resto = resto.replace(d[0], " ");
+    }
+    const hayDosis = Boolean(compuesta || d);
+    for (let i = 0; i < 3; i++) resto = resto.replace(RELLENO_FIN, "");
+    resto = resto.replace(RELLENO_INICIO, "").replace(/\s+de\s*$/i, "").trim();
+    // Un número suelto al final es la dosis sin unidad. Una sola cifra sin dosis queda: es parte del nombre ("Omega 3").
+    // Salvo "Vitamina B 12" o "Coenzima Q 10": una o dos cifras tras una letra suelta son del nombre.
+    resto = resto.replace(hayDosis ? /\s+\d+(?:[.,]\d+)*$/ : /\s+(?:\d{2,}|\d+[.,]\d+)(?:[.,]\d+)*$/, (numero: string, en: number, completo: string) =>
+      /^\s+\d{1,2}$/.test(numero) && /(?:^|\s)\p{L}$/u.test(completo.slice(0, en)) ? numero : ""
+    );
+    const nombre = capitalizar(resto);
+    if (!nombre || /^[\d.,]+$/.test(nombre) || noEsRemedio(nombre) || vistos.has(nombre.toLowerCase())) continue;
+    vistos.add(nombre.toLowerCase());
+    salida.push({ nombre, dosis });
   }
-  if (/\d/.test(t)) return { tipo: "ilegible" };
-  const nombres = separarNombresRemedios(texto);
-  return nombres.length > 0 ? { tipo: "lista", nombres } : { tipo: "ilegible" };
+  return salida;
 }

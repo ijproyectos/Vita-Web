@@ -2,7 +2,7 @@
 // PURO (sin base de datos ni `server-only`): separado de nucleo.ts, que lo
 // re-exporta con los mismos nombres, así ningún import de la app cambió.
 import type { DiaSemana, Medicamento } from "./tipos";
-import { vigenteEnFecha } from "./cuando";
+import { esEspaciado, intervaloDe, tocaEnFecha, type ReglaToma } from "./frecuencia";
 import { fechaEnAR } from "@/lib/tiempo-ar";
 
 const DIAS_POR_INDICE: DiaSemana[] = [
@@ -115,36 +115,55 @@ export function fechaAyerEnAR(fecha: Date = new Date()): string {
   return fechaEnAR(new Date(fecha.getTime() - 24 * 60 * 60 * 1000));
 }
 
-/** ¿El medicamento aplica el día de la semana (AR) de `dia`? Sin días = todos. */
+/**
+ * ¿El medicamento aplica el día de la semana (AR) de `dia`? Sin días = todos.
+ * OJO: solo mira días de la semana; para saber si toca una FECHA (incluye
+ * "cada cierto tiempo" y fecha de fin) usar `tocaEnFecha` (frecuencia.ts).
+ */
 export function aplicaEnDia(medicamento: Pick<Medicamento, "dias_recurrentes">, dia: DiaSemana): boolean {
   return medicamento.dias_recurrentes.length === 0 || medicamento.dias_recurrentes.includes(dia);
 }
 
 /**
+ * ¿La dosis de `fecha` (AR) es posterior al alta del medicamento? La usan la vista y el cron de cuidadores.
+ * Cuenta el alta y su hora: cargado a las 23:00, la toma de las 08:00 de ese día nunca existió. `fecha_inicio`
+ * solo puede ADELANTAR ese punto (remedio que no es por intervalo y empezó antes de cargarlo): una posterior,
+ * que puede haber quedado de un intervalo que se quitó, no oculta una toma olvidada.
+ */
+export function existiaParaDosis(m: ReglaToma & { created_at?: string; hora_programada: string }, fecha: string): boolean {
+  if (!m.created_at) return true;
+  const creado = new Date(m.created_at);
+  const alta = fechaEnAR(creado);
+  const inicio = intervaloDe(m) ? null : m.fecha_inicio?.slice(0, 10);
+  if (inicio && inicio < alta) return inicio <= fecha;
+  if (alta !== fecha) return alta < fecha;
+  return horaEnAR(creado) <= m.hora_programada.slice(0, 5);
+}
+
+/**
  * Dosis de AYER aún vencidas en la ventana de medianoche: las que aplicaban
- * el día de la semana de ayer (AR), no figuran en `tomadas` (ids de
+ * ayer (AR) con el medicamento ya dado de alta, no figuran en `tomadas` (ids de
  * medicamento con `tomado=true`) y superan la gracia cruzando las 00:00.
  * Pura; `[]` fuera de la ventana. Quien arma `tomadas` debe mirar
  * `medicamentos_tomas.fecha = ayerAR` (o hoy AR si ya se marcó pasada la
  * medianoche sin indicar la fecha de la dosis): `marcarTomado` graba la fecha
  * AR de la dosis.
  */
-export function filtrarDosisDeAyerVencidas<T extends Pick<Medicamento, "hora_programada" | "dias_recurrentes" | "fecha_fin"> & { id: string }>(
+export function filtrarDosisDeAyerVencidas<T extends Pick<Medicamento, "hora_programada" | "dias_recurrentes" | "fecha_fin"> & ReglaToma & { id: string; created_at?: string }>(
   meds: T[],
   tomadas: Set<string>,
   ahora: Date,
   minutosGracia: number
 ): T[] {
   const horaAhora = horaEnAR(ahora);
-  if (horaAhora >= FIN_VENTANA_MEDIANOCHE) return [];
-  const diaAyer = diaSemanaDe(new Date(ahora.getTime() - 24 * 60 * 60 * 1000));
   const fechaAyer = fechaAyerEnAR(ahora);
   return meds.filter(
     (m) =>
-      aplicaEnDia(m, diaAyer) &&
-      vigenteEnFecha(m, fechaAyer) &&
+      tocaEnFecha(m, fechaAyer) &&
+      existiaParaDosis(m, fechaAyer) &&
       !tomadas.has(m.id) &&
-      esDosisDeAyerVencida(m.hora_programada, horaAhora, minutosGracia)
+      // Un remedio espaciado (más de 10 días) olvidado se sigue pidiendo todo el día siguiente.
+      (esEspaciado(m) || esDosisDeAyerVencida(m.hora_programada, horaAhora, minutosGracia))
   );
 }
 
@@ -154,14 +173,15 @@ export function filtrarDosisDeAyerVencidas<T extends Pick<Medicamento, "hora_pro
  * una dosis de AYER (tarjeta "Era ayer", /cuidar) pero solo dentro de la
  * ventana 00:00-00:29 AR y solo si es exactamente ayer AR: cualquier otro
  * valor (inválido, futuro, más viejo, ayer fuera de ventana) cae a hoy — el
- * cliente nunca decide una fecha arbitraria.
+ * cliente nunca decide una fecha arbitraria. `ayerTodoElDia`: el remedio es
+ * espaciado (`esEspaciado`) y su toma de ayer se puede marcar todo el día.
  */
-export function fechaDeTomaEnAR(ahora: Date, fechaDosis?: string): string {
+export function fechaDeTomaEnAR(ahora: Date, fechaDosis?: string, ayerTodoElDia = false): string {
   const hoy = fechaEnAR(ahora);
   if (
     fechaDosis &&
     fechaDosis === fechaAyerEnAR(ahora) &&
-    horaEnAR(ahora) < FIN_VENTANA_MEDIANOCHE
+    (ayerTodoElDia || horaEnAR(ahora) < FIN_VENTANA_MEDIANOCHE)
   ) {
     return fechaDosis;
   }

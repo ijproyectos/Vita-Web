@@ -5,6 +5,8 @@ import { itemsDeHoy, itemsDeRemedios } from "@/lib/chat/tarjeta-rutina";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as medicamentos from "@/lib/medicamentos/nucleo";
+import { fechaEnAR } from "@/lib/tiempo-ar";
+import { intervaloDelModelo, intervaloParaModelo } from "./intervalo-chat";
 import { ErrorMedicamentoAmbiguo } from "@/lib/medicamentos/resolucion";
 import { ErrorEntradaMedicamento, ErrorHorarioMedicamentoDuplicado, normalizarHoraDuplicados } from "@/lib/medicamentos/duplicados";
 import { indicacionDeComida, type DatosNuevoMedicamento, type Medicamento, type MedicamentoConToma } from "@/lib/medicamentos/tipos";
@@ -263,10 +265,14 @@ async function ejecutarEnDestino(
       // Se guarda como se pidió, aunque no coincida con la hora habitual de esa comida.
       const datos = normalizarAltaMedicamento(input);
       const extras = horasExtraDelModelo(input, datos.horaProgramada);
+      // "Cada cierto tiempo" (066): sin fecha de la primera toma no se guarda nada (vita pregunta).
+      const cada = intervaloDelModelo(input);
+      if (cada && "error" in cada) return { contenido: cada.error };
       const aviso = await avisoMismoRemedio(supabase, usuarioId, datos, input);
       if (aviso) return aviso;
-      if (extras.length > 0) {
+      if (extras.length > 0 || cada) {
         // Several takes a day in ONE call: one row per time, all validated and inserted together.
+        // Also the path for "every N days/weeks/months" (only agregarMultiMomento saves the interval).
         const creados = await medicamentos.agregarMultiMomento(supabase, usuarioId, {
           nombre: datos.nombre,
           droga: datos.droga,
@@ -277,8 +283,9 @@ async function ejecutarEnDestino(
           duracion: datos.duracion,
           notas: datos.notas,
           forma: datos.forma,
-          diasRecurrentes: datos.diasRecurrentes,
+          diasRecurrentes: cada ? [] : datos.diasRecurrentes,
           fechaFin: datos.fechaFin ?? null,
+          intervalo: cada ? cada.intervalo : null,
           tomas: [datos.horaProgramada, ...extras].map((hora) => ({
             hora,
             conComida: datos.conComida ?? "no-importa",
@@ -576,6 +583,8 @@ function paraModelo(m: Medicamento | MedicamentoConToma) {
     condition: m.condicion ? limpiarDato(m.condicion) : m.condicion,
     recurring_days: diasAIngles(m.dias_recurrentes),
     end_date: m.fecha_fin ?? null,
+    // "Cada cierto tiempo": cada cuánto y la próxima fecha (calculada por la app, no por el modelo).
+    ...(intervaloParaModelo(m, fechaEnAR()) ?? {}),
     meal_indication: indicacionDeComida(m),
     ...("tomado" in m ? { taken: m.tomado } : {}),
   };

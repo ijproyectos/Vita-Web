@@ -36,6 +36,9 @@ import { indicacionDeComida, textoDosis } from "@/lib/medicamentos/tipos";
 import { AvatarPersona } from "@/components/vita/avatar-persona";
 import { nombreConMayuscula } from "@/lib/perfil/formato";
 import { TurnosHome } from "./turnos-home";
+import { TarjetaCompletarPerfiles } from "@/components/vita/tarjeta-completar-perfiles";
+import { dentroDeVentanaCompletar, pendientesCompletar } from "@/lib/inicio/completar-perfiles";
+import * as planesNucleo from "@/lib/mediciones/planes-nucleo";
 import { InicioSoloMirar } from "./inicio-solo-mirar";
 
 export default async function HomePage(props: PageProps<"/app">) {
@@ -111,6 +114,18 @@ export default async function HomePage(props: PageProps<"/app">) {
       .map((m) => ({ id: m.id, nombre: m.nombre, dosis: textoDosis(m), hora: m.hora_programada.slice(0, 5) })),
   ];
 
+  // "vita te puede recordar…": lo que el onboarding no pregunta (turnos,
+  // mediciones) para el perfil abierto. Los planes se leen solo dentro de la ventana.
+  const completar = dentroDeVentanaCompletar(perfil?.onboarding_completado_at, new Date())
+    ? pendientesCompletar({
+        onboardingCompletadoAt: perfil?.onboarding_completado_at,
+        ahora: new Date(),
+        puedeEditar,
+        tieneTurnos: turnosProximos.length > 0,
+        tieneMonitoreo: puedeEditar ? (await planesNucleo.listarSeguro(supabase, pid)).length > 0 : true,
+      })
+    : null;
+
   // Primera vez: ni remedios ni turnos cargados.
   const primeraVez = todosLosMeds.length === 0 && turnosProximos.length === 0;
 
@@ -165,6 +180,8 @@ export default async function HomePage(props: PageProps<"/app">) {
       {edadCumple !== null && <TarjetaCumpleanos nombre={nombre} edad={edadCumple} esPropio={activo.esPropio} />}
 
       {activo.esPropio && <TarjetaAvisosApagados />}
+
+      {completar && <TarjetaCompletarPerfiles personaId={pid} nombre={activo.esPropio ? null : nombre} pendientes={completar} />}
 
       <TarjetaObservaciones items={aItemsObservacion(observaciones)} puedeDescartar={puedeEditar} />
 
@@ -270,3 +287,4 @@ export default async function HomePage(props: PageProps<"/app">) {
 function nombreDelDia(fechaISO: string): string {
   return new Intl.DateTimeFormat("es-AR", { weekday: "long", timeZone: "UTC" }).format(new Date(`${fechaISO}T12:00:00Z`));
 }
+

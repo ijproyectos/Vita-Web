@@ -167,7 +167,7 @@ describe("init_point", () => {
 describe("cuerpo del preapproval", () => {
   it("lleva el monto en pesos enteros fijado al crear, sin plan asociado", () => {
     const cuerpo = construirCuerpoPreapproval({
-      oferta: { razon: "vita+ mensual", meses: 1, pesos: 7784 },
+      oferta: { razon: "vita+ mensual", meses: 1, pesos: 8990 },
       referenciaExterna: "ref-1",
       emailPagador: "a@b.com",
       backUrl: "https://x.com/app/vita-plus/gracias",
@@ -176,7 +176,7 @@ describe("cuerpo del preapproval", () => {
       reason: "vita+ mensual",
       external_reference: "ref-1",
       payer_email: "a@b.com",
-      auto_recurring: { frequency: 1, frequency_type: "months", transaction_amount: 7784, currency_id: "ARS" },
+      auto_recurring: { frequency: 1, frequency_type: "months", transaction_amount: 8990, currency_id: "ARS" },
       back_url: "https://x.com/app/vita-plus/gracias",
       status: "pending",
     });
@@ -185,18 +185,18 @@ describe("cuerpo del preapproval", () => {
 });
 
 describe("decisión de pago", () => {
-  const sub = { preapproval_id: "pre-1", ars_pesos: 7784 };
+  const sub = { preapproval_id: "pre-1", ars_pesos: 8990 };
   type Pago = Parameters<typeof decidirPago>[0];
-  const base = (): Pago => ({ preapprovalId: "pre-1", monto: 7784, moneda: "ARS", pagoId: "p-1", estadoPago: "approved" });
+  const base = (): Pago => ({ preapprovalId: "pre-1", monto: 8990, moneda: "ARS", pagoId: "p-1", estadoPago: "approved" });
   const pago = (extra: Partial<Pago> = {}): Pago => ({ ...base(), ...extra });
 
   it("otorga con un pago aprobado cuyo monto es el guardado de ESA suscripción", () => {
-    expect(decidirPago(pago(), sub)).toEqual({ tipo: "otorgar", pagoId: "p-1", pesos: 7784 });
+    expect(decidirPago(pago(), sub)).toEqual({ tipo: "otorgar", pagoId: "p-1", pesos: 8990 });
   });
 
   it("el monto esperado depende de la suscripción, no de una constante", () => {
-    expect(decidirPago(pago({ monto: 55973 }), { preapproval_id: "pre-1", ars_pesos: 55973 })).toMatchObject({ tipo: "otorgar" });
-    expect(decidirPago(pago({ monto: 55973 }), sub)).toEqual({ tipo: "ignorar", motivo: "monto_distinto" });
+    expect(decidirPago(pago({ monto: 12500 }), { preapproval_id: "pre-1", ars_pesos: 12500 })).toMatchObject({ tipo: "otorgar" });
+    expect(decidirPago(pago({ monto: 12500 }), sub)).toEqual({ tipo: "ignorar", motivo: "monto_distinto" });
   });
 
   it("ignora pagos no aprobados", () => {
@@ -207,8 +207,8 @@ describe("decisión de pago", () => {
 
   it("ignora otra moneda o un monto distinto (aunque sea por un peso)", () => {
     expect(decidirPago(pago({ moneda: "USD" }), sub)).toEqual({ tipo: "ignorar", motivo: "monto_distinto" });
-    expect(decidirPago(pago({ monto: 7783 }), sub)).toEqual({ tipo: "ignorar", motivo: "monto_distinto" });
-    expect(decidirPago(pago({ monto: 7784.5 }), sub)).toEqual({ tipo: "ignorar", motivo: "monto_distinto" });
+    expect(decidirPago(pago({ monto: 8989 }), sub)).toEqual({ tipo: "ignorar", motivo: "monto_distinto" });
+    expect(decidirPago(pago({ monto: 8990.5 }), sub)).toEqual({ tipo: "ignorar", motivo: "monto_distinto" });
   });
 
   it("ignora un pago de otra suscripción", () => {
@@ -218,14 +218,14 @@ describe("decisión de pago", () => {
   it("forma inesperada = reintentar, no descartar un posible pago", () => {
     expect(decidirPago(pago({ pagoId: null }), sub)).toEqual({ tipo: "forma_inesperada" });
     expect(decidirPago(pago({ preapprovalId: null }), sub)).toEqual({ tipo: "forma_inesperada" });
-    expect(decidirPago({ ...base(), monto: "7784" }, sub)).toEqual({ tipo: "forma_inesperada" });
+    expect(decidirPago({ ...base(), monto: "8990" }, sub)).toEqual({ tipo: "forma_inesperada" });
   });
 
   it("montoCoincide compara con tolerancia de centavos", () => {
-    expect(montoCoincide(7784, "ars", 7784)).toBe(true);
-    expect(montoCoincide(7784.0, "ARS", 7784)).toBe(true);
-    expect(montoCoincide("7784", "ARS", 7784)).toBe(false);
-    expect(montoCoincide(NaN, "ARS", 7784)).toBe(false);
+    expect(montoCoincide(8990, "ars", 8990)).toBe(true);
+    expect(montoCoincide(8990.0, "ARS", 8990)).toBe(true);
+    expect(montoCoincide("8990", "ARS", 8990)).toBe(false);
+    expect(montoCoincide(NaN, "ARS", 8990)).toBe(false);
   });
 });
 

@@ -12,6 +12,7 @@ import {
   CLASE_INPUT_PILL,
 } from "@/components/vita/edicion-lista";
 import { cn } from "@/lib/utils";
+import { FormAgregarSalud, SUGERENCIAS_SALUD } from "@/components/vita/agregar-salud";
 import { metaDeCondicion, type Condicion } from "@/lib/perfil/tipos";
 import {
   agregarItemAction,
@@ -25,10 +26,6 @@ type Tab = "cond" | "alergias";
 type Edicion = { tab: Tab; original: string; label: string; detalle: string };
 type ErrorSheet = { detalle: string; reintentar: () => void; descartar: () => void } | null;
 
-const SUGERENCIAS: Record<Tab, string[]> = {
-  cond: ["Asma", "Diabetes tipo 2", "Hipotiroidismo", "Migraña"],
-  alergias: ["Ibuprofeno", "Frutos secos", "Ácaros", "Mariscos"],
-};
 
 export function CondicionesView({
   condiciones,
@@ -51,7 +48,7 @@ export function CondicionesView({
     ? condiciones.map((c) => ({ clave: c.label, label: c.label, meta: metaDeCondicion(c) }))
     : alergias.map((a) => ({ clave: a, label: a, meta: "Alergia registrada" }));
   const presentes = new Set(filas.map((f) => f.label.toLowerCase()));
-  const sugeridas = SUGERENCIAS[tab].filter((s) => !presentes.has(s.toLowerCase()));
+  const sugeridas = SUGERENCIAS_SALUD[tab].filter((s) => !presentes.has(s.toLowerCase()));
 
   function correr(accion: () => Promise<EstadoAccion>, exito: string, alFinal?: () => void, reintento?: () => void) {
     startTransition(async () => {
@@ -169,52 +166,16 @@ export function CondicionesView({
       </ul>
 
       {puedeEditar && (
-        <div className="rounded-[20px] bg-card p-4 shadow-card">
-          <div className="eyebrow text-subtle">Agregar {esCond ? "condición" : "alergia"}</div>
-          <form
-            onSubmit={(ev) => {
-              ev.preventDefault();
-              agregar();
-            }}
-            className="mt-3 flex gap-[9px]"
-          >
-            <input
-              value={nuevo}
-              onChange={(ev) => setNuevo(ev.target.value)}
-              placeholder={esCond ? "ej. Asma" : "ej. Ibuprofeno"}
-              className={cn(CLASE_INPUT_PILL, "min-w-0 flex-1 py-3 text-[14px]")}
-            />
-            <button
-              type="submit"
-              disabled={pendiente || !nuevo.trim()}
-              className="rounded-full bg-primary px-5 text-[13.5px] font-bold text-primary-foreground shadow-cta disabled:opacity-60"
-            >
-              Agregar
-            </button>
-          </form>
-          {sugeridas.length > 0 && (
-            <div className="mt-[13px] flex flex-wrap gap-[7px]">
-              {sugeridas.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setNuevo(s)}
-                  className="rounded-lg border border-foreground/[0.12] bg-card px-2.5 py-1.5 text-[13px] font-semibold text-foreground/80 hover:border-foreground/30"
-                >
-                  + {s}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <FormAgregarSalud
+          tipo={tab}
+          valor={nuevo}
+          onCambio={setNuevo}
+          onAgregar={agregar}
+          sugeridas={sugeridas}
+          onSugerencia={setNuevo}
+          deshabilitado={pendiente}
+        />
       )}
-
-      <div className="flex items-stretch gap-[11px] px-1">
-        <div className="min-h-[38px] w-[3px] rounded-[3px] bg-primary" />
-        <p className="text-[12.5px] font-medium leading-[1.5] text-slate-brand">
-          Vita cruza esto con tus medicamentos y te avisa si hay una interacción o una contraindicación.
-        </p>
-      </div>
 
       <ErrorGuardarSheet
         abierto={error !== null}

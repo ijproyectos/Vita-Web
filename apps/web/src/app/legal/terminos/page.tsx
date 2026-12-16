@@ -5,6 +5,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CONTACTO_EMAIL, CORREO_SOPORTE, PAIS, RESPONSABLE } from "@/lib/legal/datos";
+import { textoPrecioMensual } from "@/lib/vita-plus/planes";
 import { Documento, Lista, Seccion } from "../documento";
 
 export const metadata: Metadata = {
@@ -142,22 +143,18 @@ export default function TerminosPage() {
 
       <Seccion titulo="9. Costo y suscripción vita+">
         <p>
-          El uso básico de vita es gratuito. vita+ es una suscripción paga, mensual o anual, que se contrata desde
-          Perfil &rarr; vita+. Los precios se muestran en dólares estadounidenses (mensual US$ 4,99; anual US$ 35,88
-          por año, equivalente a US$ 2,99 por mes), pero el cobro se hace en pesos argentinos a través de Mercado Pago:
-          convertimos el precio al dólar oficial (Banco de la Nación Argentina, cotización vendedor) del día en que te
-          suscribís. Antes de pasar a Mercado Pago te mostramos en la aplicación el importe exacto en pesos y la
-          cotización usada, y solo seguís si tocás &ldquo;Ir a Mercado Pago&rdquo;. Ese importe en pesos se mantiene en
-          las renovaciones de esa suscripción.
+          El uso básico de vita es gratuito. vita+ es una suscripción paga mensual, que se contrata desde Perfil &rarr;
+          vita+. Cuesta {textoPrecioMensual()}, en pesos argentinos, y se cobra a través de Mercado Pago. Antes de pasar
+          a Mercado Pago te mostramos en la aplicación el importe y solo seguís si tocás &ldquo;Ir a Mercado
+          Pago&rdquo;. Ese importe se mantiene en las renovaciones de esa suscripción.
         </p>
         <Lista>
           <li>
-            <strong>Renovación automática:</strong> la suscripción se renueva sola cada mes o cada año, según el plan,
-            hasta que la canceles.
+            <strong>Renovación automática:</strong> la suscripción se renueva sola cada mes hasta que la canceles.
           </li>
           <li>
-            <strong>Cancelación:</strong> podés cancelar cuando quieras desde Perfil &rarr; vita+ &rarr; Cancelar
-            suscripción. Se corta el cobro de los períodos siguientes y seguís con vita+ hasta el final del período ya
+            <strong>Cancelación:</strong> podés cancelar cuando quieras desde Perfil &rarr; vita+ &rarr; Dar de
+            baja. Se corta el cobro de los períodos siguientes y seguís con vita+ hasta el final del período ya
             pagado.
           </li>
           <li>

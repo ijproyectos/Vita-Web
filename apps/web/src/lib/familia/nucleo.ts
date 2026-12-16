@@ -8,6 +8,7 @@ import { DOMINIO_CUENTA_POR_CODIGO } from "@/lib/acceso-codigo/tipos";
 import type { Condicion } from "@/lib/perfil/tipos";
 import { nombreConMayuscula } from "@/lib/perfil/formato";
 import { MENSAJE_LIMITE_CUIDADORES } from "@/lib/plan-gratis/logica";
+import { esEspaciado, tocaEnFecha } from "@/lib/medicamentos/frecuencia";
 import { aplicaHoy, esDosisVencida, fechaAyerEnAR, fechaEnAR, filtrarDosisDeAyerVencidas, FIN_VENTANA_MEDIANOCHE, horaEnAR, omitidasPorFecha } from "@/lib/medicamentos/nucleo";
 import type { Medicamento } from "@/lib/medicamentos/tipos";
 import {
@@ -92,7 +93,9 @@ export async function estadoHoyPorPerfil(supabase: Cliente, ids: string[]): Prom
     // null = no se pudo leer ayer: sin dosis de ayer (como listarVencidasDeAyer), nunca falsas alarmas.
     let tomadasAyer: Set<string> | null = null;
     let idsOmitidasAyer: string[] = [];
-    if (ahora < FIN_VENTANA_MEDIANOCHE) {
+    // Fuera de la ventana, solo si hay un remedio espaciado (más de 10 días) que tocaba ayer.
+    const hayEspaciadoAyer = ((meds.data ?? []) as Medicamento[]).some((m) => esEspaciado(m) && tocaEnFecha(m, fechaAyerEnAR()));
+    if (ahora < FIN_VENTANA_MEDIANOCHE || hayEspaciadoAyer) {
       const { data, error } = await supabase
         .from("medicamentos_tomas")
         .select("medicamento_id, tomado")
