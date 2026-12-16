@@ -51,6 +51,7 @@ export {
   esDosisVencida,
   fechaAyerEnAR,
   fechaDeTomaEnAR,
+  existiaDosisDeHoy,
   existiaParaDosis,
   filtrarDosisDeAyerVencidas,
   horaEnAR,

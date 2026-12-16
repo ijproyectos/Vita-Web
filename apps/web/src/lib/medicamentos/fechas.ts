@@ -1,6 +1,7 @@
 // Fechas, horas y ventana de medianoche de las dosis, en hora de Argentina.
 // PURO (sin base de datos ni `server-only`): separado de nucleo.ts, que lo
 // re-exporta con los mismos nombres, así ningún import de la app cambió.
+import { normalizarHora } from "@/lib/rutina/momento";
 import type { DiaSemana, Medicamento } from "./tipos";
 import { esEspaciado, intervaloDe, tocaEnFecha, type ReglaToma } from "./frecuencia";
 import { fechaEnAR } from "@/lib/tiempo-ar";
@@ -138,6 +139,16 @@ export function existiaParaDosis(m: ReglaToma & { created_at?: string; hora_prog
   if (inicio && inicio < alta) return inicio <= fecha;
   if (alta !== fecha) return alta < fecha;
   return horaEnAR(creado) <= m.hora_programada.slice(0, 5);
+}
+
+/**
+ * ¿La toma de HOY ya existía cuando tocaba? Un remedio cargado después de su
+ * hora no está vencido ni se informa como olvidado. Una hora ilegible no se
+ * puede juzgar: cuenta como existente (tiene su propio aviso para corregirla).
+ */
+export function existiaDosisDeHoy(m: ReglaToma & { created_at?: string; hora_programada: string }, hoyISO: string = fechaEnAR()): boolean {
+  const hora = normalizarHora(m.hora_programada);
+  return hora === null || existiaParaDosis({ ...m, hora_programada: hora }, hoyISO);
 }
 
 /**

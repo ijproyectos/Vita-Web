@@ -2,7 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MENSAJE_LIMITE_CUIDADORES } from "@/lib/plan-gratis/logica";
-import { esDosisVencida, fechaEnAR, horaEnAR, idsOmitidas, listarHoy, listarVencidasDeAyer } from "@/lib/medicamentos/nucleo";
+import { existiaDosisDeHoy, esDosisVencida, fechaEnAR, horaEnAR, idsOmitidas, listarHoy, listarVencidasDeAyer } from "@/lib/medicamentos/nucleo";
 import type {
   DosisVencidaCuidador,
   ElderVinculado,
@@ -411,7 +411,7 @@ export async function listarDosisVencidasDeMisElders(
     // "No la tomé" (057) no es una dosis vencida sin confirmar.
     const omitidas = await idsOmitidas(supabase, hoy.map((m) => m.id), fechaEnAR());
     for (const m of hoy) {
-      if (!m.tomado && !omitidas.has(m.id) && esDosisVencida(m.hora_programada, ahoraAR, graciaMin)) {
+      if (!m.tomado && !omitidas.has(m.id) && existiaDosisDeHoy(m) && esDosisVencida(m.hora_programada, ahoraAR, graciaMin)) {
         resultados.push({
           elderId: elder.elderId,
           elderNombre: elder.nombre,

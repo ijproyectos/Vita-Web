@@ -4,7 +4,7 @@ import { sinTratamientoTerminado } from "@/lib/medicamentos/cuando";
 import { esEspaciado, textoIntervalo, tocaEnFecha, type ReglaToma } from "@/lib/medicamentos/frecuencia";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { diaSemanaDe, fechaEnAR, horaEnAR, idsOmitidas } from "@/lib/medicamentos/nucleo";
+import { diaSemanaDe, existiaDosisDeHoy, fechaEnAR, horaEnAR, idsOmitidas } from "@/lib/medicamentos/nucleo";
 import type { DiaSemana } from "@/lib/medicamentos/tipos";
 import { esStockBajo } from "@/lib/inventario/tipos";
 import {
@@ -646,8 +646,10 @@ async function procesarAvisosDeFamilia(admin: Cliente, c: ContextoFamilia): Prom
     const tomadas = await tomadasHoyAR(admin, ids, hoyAR);
     const omitidas = await idsOmitidas(admin, ids, hoyAR);
     const sinAnotar = await medicionesNoAnotadasHoy(admin, [...medsDePersona.keys()], hoyAR, horaAR, diaSemanaDe(c.ahora));
-    for (const [personaId, meds] of medsDePersona) {
+    for (const [personaId, todos] of medsDePersona) {
       const cuidadores = cuidadoresDe.get(personaId);
+      // Una toma anterior a cargar el remedio no se informa como sin confirmar.
+      const meds = todos.filter((m) => tomadas.has(m.id) || existiaDosisDeHoy(m, hoyAR));
       if (!cuidadores || meds.length === 0) continue;
       const hechas = meds.filter((m) => tomadas.has(m.id)).length;
       const ordenadas = [...meds].sort((a, b) => a.hora_programada.localeCompare(b.hora_programada));

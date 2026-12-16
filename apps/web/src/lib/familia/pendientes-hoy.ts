@@ -1,8 +1,11 @@
 // "Hoy" de la ficha de una persona a cargo (V7): dosis que ya pasaron y siguen
 // sin confirmar. Lógica pura; `ahora` y `hora_programada` están en hora AR.
+import { existiaDosisDeHoy } from "@/lib/medicamentos/fechas";
+import type { ReglaToma } from "@/lib/medicamentos/frecuencia";
 import { normalizarHora } from "@/lib/rutina/momento";
 
-export type DosisHoy = {
+export type DosisHoy = ReglaToma & {
+  created_at?: string;
   id: string;
   nombre: string;
   dosis: string | null;
@@ -28,7 +31,8 @@ function hace(minutos: number): string {
 export function resumenHoy(
   dosis: DosisHoy[],
   ahora: string,
-  omitidas: Set<string> = new Set()
+  omitidas: Set<string> = new Set(),
+  hoyISO?: string
 ): { subtitulo: string; pendientes: DosisPendiente[]; noTomadas: DosisPendiente[] } {
   const tomadas = dosis.filter((d) => d.tomado).length;
   const noTomadas = dosis
@@ -36,7 +40,7 @@ export function resumenHoy(
     .sort((a, b) => a.hora_programada.localeCompare(b.hora_programada))
     .map((d) => ({ id: d.id, nombre: d.nombre, meta: `${d.hora_programada.slice(0, 5)} hs · dijo que no la tomó` }));
   const pendientes = dosis
-    .filter((d) => !d.tomado && !omitidas.has(d.id) && aMinutos(d.hora_programada) < aMinutos(ahora))
+    .filter((d) => !d.tomado && !omitidas.has(d.id) && aMinutos(d.hora_programada) < aMinutos(ahora) && existiaDosisDeHoy(d, hoyISO))
     .sort((a, b) => a.hora_programada.localeCompare(b.hora_programada))
     .map((d) => {
       const hora = d.hora_programada.slice(0, 5);
