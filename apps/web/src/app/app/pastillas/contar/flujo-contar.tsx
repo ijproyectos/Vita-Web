@@ -1,11 +1,13 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { VitaIcon } from "@/lib/vita-icons";
 import { cn } from "@/lib/utils";
 import type { ConteoPastillas } from "@/lib/inventario/contar";
+import { MAX_BYTES_FOTO_BLISTER } from "@/lib/subidas/logica";
+import { prepararParaSubir } from "@/lib/subidas/preparar";
 import { LineaCupoPlan, TarjetaLimitePlan } from "@/components/vita/tarjeta-limite-plan";
 import {
   contarFotoAction,
@@ -78,22 +80,41 @@ export function FlujoContar({
     setPorToma(String(o?.pastillasPorToma ?? 1));
   }
 
-  function elegirFoto(lado: "frente" | "dorso", e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0] ?? null;
+  // Las dos fotos viajan en el mismo pedido: cada una se achica al elegirla. Si una falla, queda la anterior.
+  const [preparando, setPreparando] = useState(0);
+  const [errorFoto, setErrorFoto] = useState<string | null>(null);
+
+  async function elegirFoto(lado: "frente" | "dorso", e: React.ChangeEvent<HTMLInputElement>) {
+    const elegida = e.target.files?.[0] ?? null;
     e.target.value = "";
+    if (!elegida) return;
+    setErrorFoto(null);
+    setPreparando((n) => n + 1);
+    const r = await prepararParaSubir(elegida, MAX_BYTES_FOTO_BLISTER);
+    setPreparando((n) => n - 1);
+    if (!r.ok) {
+      setErrorFoto(r.mensaje);
+      return;
+    }
     const setArchivo = lado === "frente" ? setFrente : setDorso;
     const setPreview = lado === "frente" ? setPreviewFrente : setPreviewDorso;
-    setArchivo(f);
+    setArchivo(r.archivo);
     setPreview((prev) => {
       if (prev) URL.revokeObjectURL(prev);
-      return f ? URL.createObjectURL(f) : null;
+      return URL.createObjectURL(r.archivo);
     });
   }
 
   async function accionContar(prev: EstadoConteo, formData: FormData): Promise<EstadoConteo> {
     if (frente) formData.set("frente", frente);
     if (dorso) formData.set("dorso", dorso);
-    const resultado = await contarFotoAction(prev, formData);
+    let resultado: EstadoConteo;
+    try {
+      resultado = await contarFotoAction(prev, formData);
+    } catch (error) {
+      unstable_rethrow(error);
+      resultado = { status: "manual", message: "No pudimos enviar las fotos. Revisá la conexión y probá de nuevo, o cargá la cantidad a mano." };
+    }
     if (resultado.status === "contado") {
       setConteo(resultado.conteo);
       setStock(String(resultado.conteo.pastillasRestantes));
@@ -108,7 +129,13 @@ export function FlujoContar({
   }
 
   async function accionGuardar(prev: EstadoGuardado, formData: FormData): Promise<EstadoGuardado> {
-    const resultado = await guardarInventarioAction(prev, formData);
+    let resultado: EstadoGuardado;
+    try {
+      resultado = await guardarInventarioAction(prev, formData);
+    } catch (error) {
+      unstable_rethrow(error);
+      return { status: "error", message: "No pudimos guardar. Revisá la conexión y probá de nuevo." };
+    }
     if (resultado.status === "success") {
       toast.success("Stock guardado");
       router.push(volverA);
@@ -181,12 +208,17 @@ export function FlujoContar({
 
         <button
           type="submit"
-          disabled={!frente || contando}
+          disabled={!frente || contando || preparando > 0}
           className="rounded-full bg-gradient-to-br from-brand-from to-brand-to py-3.5 font-heading text-[15px] font-extrabold text-primary-foreground shadow-[0_10px_24px_color-mix(in_srgb,var(--primary)_35%,transparent)] disabled:from-muted disabled:to-muted disabled:text-muted-foreground disabled:shadow-none"
         >
-          {contando ? "Contando…" : "Contar con vita"}
+          {contando ? "Contando…" : preparando > 0 ? "Preparando la foto…" : "Contar con vita"}
         </button>
 
+        {errorFoto && (
+          <p role="alert" className="rounded-[14px] bg-chip-amber-bg px-3.5 py-2.5 text-center text-sm text-chip-amber-ink">
+            {errorFoto}
+          </p>
+        )}
         {estadoConteo.status === "manual" && (
           <p className="rounded-[14px] bg-chip-amber-bg px-3.5 py-2.5 text-center text-sm text-chip-amber-ink">
             {estadoConteo.message}

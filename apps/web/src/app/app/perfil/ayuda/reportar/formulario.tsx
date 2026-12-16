@@ -2,22 +2,36 @@
 
 import { useActionState, useRef, useState } from "react";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { VitaIcon } from "@/lib/vita-icons";
 import { Interruptor } from "@/components/vita/interruptor";
 import { Tile } from "../../filas";
 import { enviarReporteAction } from "./actions";
-import { CATEGORIAS_REPORTE, MAX_CAPTURA_BYTES, MAX_TEXTO_REPORTE, type EstadoReporte } from "./tipos";
+import { CATEGORIAS_REPORTE, MAX_TEXTO_REPORTE, type EstadoReporte } from "./tipos";
+import { MAX_BYTES_CAPTURA } from "@/lib/subidas/logica";
+import { prepararParaSubir } from "@/lib/subidas/preparar";
 
 const INICIAL: EstadoReporte = { status: "idle" };
 
+// Si el pedido ni llega (sin red, muy pesado) se muestra el error acá: no se pierde lo escrito.
+async function enviar(prev: EstadoReporte, fd: FormData): Promise<EstadoReporte> {
+  try {
+    return await enviarReporteAction(prev, fd);
+  } catch (error) {
+    unstable_rethrow(error);
+    return { status: "error", mensaje: "No pudimos enviar el reporte. Revisá la conexión y probá de nuevo." };
+  }
+}
+
 export function FormularioReporte() {
-  const [estado, accion, pendiente] = useActionState(enviarReporteAction, INICIAL);
+  const [estado, accion, pendiente] = useActionState(enviar, INICIAL);
   const [categoria, setCategoria] = useState<string | null>(null);
   const [texto, setTexto] = useState("");
   const [dispositivo, setDispositivo] = useState(true);
   const [captura, setCaptura] = useState<File | null>(null);
   const [errorCaptura, setErrorCaptura] = useState<string | null>(null);
+  const [preparando, setPreparando] = useState(false);
   const archivo = useRef<HTMLInputElement>(null);
 
   if (estado.status === "success") {
@@ -37,18 +51,21 @@ export function FormularioReporte() {
     );
   }
 
-  const listo = categoria !== null && texto.trim().length >= 5 && !pendiente;
+  const listo = categoria !== null && texto.trim().length >= 5 && !pendiente && !preparando;
 
-  function elegirArchivo(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0] ?? null;
+  async function elegirArchivo(e: React.ChangeEvent<HTMLInputElement>) {
+    const elegido = e.target.files?.[0] ?? null;
+    e.target.value = "";
+    if (!elegido) return;
     setErrorCaptura(null);
-    if (f && f.size > MAX_CAPTURA_BYTES) {
-      setErrorCaptura("La captura pesa más de 5 MB. Elegí una más chica.");
-      e.target.value = "";
-      setCaptura(null);
+    setPreparando(true);
+    const r = await prepararParaSubir(elegido, MAX_BYTES_CAPTURA);
+    setPreparando(false);
+    if (!r.ok) {
+      setErrorCaptura(r.mensaje);
       return;
     }
-    setCaptura(f);
+    setCaptura(r.archivo);
   }
 
   return (
@@ -56,6 +73,8 @@ export function FormularioReporte() {
       action={(fd) => {
         // El user-agent solo existe en el navegador: se agrega al enviar.
         fd.set("agente", dispositivo ? navigator.userAgent : "");
+        // La captura sale del estado (achicada): el input no la conserva entre envíos.
+        if (captura) fd.set("captura", captura);
         return accion(fd);
       }}
       className="flex flex-col gap-5"
@@ -100,7 +119,7 @@ export function FormularioReporte() {
       </label>
 
       <div className="overflow-hidden rounded-[20px] bg-card shadow-card">
-        <input ref={archivo} type="file" name="captura" accept="image/*" onChange={elegirArchivo} className="sr-only" tabIndex={-1} />
+        <input ref={archivo} type="file" accept="image/*" onChange={elegirArchivo} className="sr-only" tabIndex={-1} />
         <div className="flex items-center gap-3 border-b border-foreground/[0.06]">
           <button type="button" onClick={() => archivo.current?.click()} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-[15px] text-left">
             <Tile icon="camera" />
@@ -109,7 +128,7 @@ export function FormularioReporte() {
                 {captura ? "Captura adjunta" : "Adjuntar una captura"}
               </span>
               <span className="mt-0.5 block truncate text-[11.5px] font-medium text-subtle">
-                {captura ? captura.name : "Opcional · nos ayuda a entenderlo más rápido (hasta 5 MB)"}
+                {preparando ? "Preparando la imagen…" : captura ? captura.name : "Opcional · nos ayuda a entenderlo más rápido"}
               </span>
             </span>
           </button>
@@ -117,10 +136,7 @@ export function FormularioReporte() {
             <button
               type="button"
               aria-label="Quitar captura"
-              onClick={() => {
-                setCaptura(null);
-                if (archivo.current) archivo.current.value = "";
-              }}
+              onClick={() => setCaptura(null)}
               className="mr-4 flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-slate-brand"
             >
               <VitaIcon name="close" size={14} />
