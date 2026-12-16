@@ -16,10 +16,16 @@ const MAXIMO_PAGINAS = 30;
  * del servidor lo incluye.
  */
 export async function textoDePdf(bytes: Uint8Array): Promise<ResultadoTextoPdf> {
+  let libreriaCargada = false;
   try {
+    // pdfjs crea un DOMMatrix al cargarse y en Netlify @napi-rs/canvas (de donde
+    // lo toma en Node) no viaja con la función. Sacar texto nunca dibuja, así
+    // que alcanza con que la clase exista.
+    (globalThis as { DOMMatrix?: unknown }).DOMMatrix ??= class DOMMatrix {};
     const worker = await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
     (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = worker;
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    libreriaCargada = true;
 
     const documento = await pdfjs.getDocument({
       // pdfjs se queda con el buffer: se le pasa una copia.
@@ -49,7 +55,13 @@ export async function textoDePdf(bytes: Uint8Array): Promise<ResultadoTextoPdf> 
     }
   } catch (e) {
     if (e instanceof Error && e.name === "PasswordException") return { ok: false, motivo: "con_contrasena" };
-    console.warn("[estudios] no se pudo leer el texto del PDF:", e instanceof Error ? e.name : "desconocido");
+    // El mensaje solo se registra si falló la carga de pdfjs, antes de tocar el
+    // archivo: los errores de lectura pueden citar contenido del documento.
+    console.warn(
+      "[estudios] no se pudo leer el texto del PDF:",
+      e instanceof Error ? e.name : "desconocido",
+      e instanceof Error && !libreriaCargada ? e.message.slice(0, 200) : "",
+    );
     return { ok: false, motivo: "error" };
   }
 }
