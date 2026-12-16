@@ -4,7 +4,8 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { avisarPersonaEnVita } from "@/lib/notificaciones/familia";
-import { generarCodigo, reclamarVinculoComoElder } from "@/lib/cuidadores/nucleo";
+import { reclamarVinculoConFreno, reservarIntentoCodigo } from "@/lib/cuidadores/freno-codigo";
+import { generarCodigo } from "@/lib/cuidadores/nucleo";
 import {
   DOMINIO_CUENTA_POR_CODIGO,
   MINUTOS_VIGENCIA_CODIGO_ACCESO,
@@ -191,7 +192,8 @@ async function entrarConCodigoDeVinculo(
   admin: Cliente,
   supabase: Cliente,
   codigo: string,
-  vinculo: VinculoValido
+  vinculo: VinculoValido,
+  ipHash: string
 ): Promise<ResultadoEntrarConCodigo> {
   // Nombre del borrador que armó el cuidador (si lo hay), para el perfil.
   const { data: borrador } = await admin
@@ -241,9 +243,10 @@ async function entrarConCodigoDeVinculo(
     // Misma RPC que el flujo con Google: valida código y expiración, migra
     // el borrador de perfil/medicamentos y vincula. Corre con la sesión
     // recién abierta (auth.uid() = la cuenta nueva).
-    const reclamo = await reclamarVinculoComoElder(supabase, codigo);
+    const reclamo = await reclamarVinculoConFreno(supabase, { usuarioId: userId, codigo, ipHash });
     if ("error" in reclamo) {
       await limpiar();
+      if (reclamo.error === "demasiados_intentos") return { ok: false, motivo: "bloqueado" };
       return { ok: false, motivo: reclamo.error === "error_desconocido" ? "error" : "invalido" };
     }
     return { ok: true };
@@ -357,14 +360,23 @@ export async function entrarConCodigo(
   try {
     const admin = createAdminClient();
 
-    const bloqueado = await registrarIntentoYVerificarBloqueo(admin, hashIp(ip));
+    const ipHash = hashIp(ip);
+    const bloqueado = await registrarIntentoYVerificarBloqueo(admin, ipHash);
     void limpiarVencidos(admin).catch(() => undefined);
     if (bloqueado) return { ok: false, motivo: "bloqueado" };
+    // Tope global de fallos: rotar de IP no alcanza para probar códigos.
+    const intento = await reservarIntentoCodigo(admin, ipHash);
+    if (!intento) return { ok: false, motivo: "bloqueado" };
 
     const vinculo = await buscarVinculoPendiente(admin, codigo);
-    if (vinculo) return await entrarConCodigoDeVinculo(admin, supabase, codigo, vinculo);
+    if (vinculo) {
+      await intento.liberar();
+      return await entrarConCodigoDeVinculo(admin, supabase, codigo, vinculo, ipHash);
+    }
 
-    return await entrarConCodigoDeAcceso(admin, supabase, codigo);
+    const resultado = await entrarConCodigoDeAcceso(admin, supabase, codigo);
+    if (resultado.ok) await intento.liberar();
+    return resultado;
   } catch {
     console.error("[acceso-codigo] error inesperado al entrar con código");
     return { ok: false, motivo: "error" };
@@ -408,12 +420,16 @@ async function nombreDePerfil(admin: Cliente, id: string): Promise<string | null
 export async function verCodigo(codigo: string, ip: string): Promise<ResultadoVerCodigo> {
   try {
     const admin = createAdminClient();
-    const bloqueado = await registrarIntentoYVerificarBloqueo(admin, hashIp(ip));
+    const ipHash = hashIp(ip);
+    const bloqueado = await registrarIntentoYVerificarBloqueo(admin, ipHash);
     if (bloqueado) return { ok: false, motivo: "bloqueado" };
+    const intento = await reservarIntentoCodigo(admin, ipHash);
+    if (!intento) return { ok: false, motivo: "bloqueado" };
 
     // 1) Código de vínculo (primer acceso): el cuidador armó un borrador.
     const vinculo = await buscarVinculoPendiente(admin, codigo);
     if (vinculo) {
+      await intento.liberar();
       const { data: borrador } = await admin
         .from("perfiles_pendientes")
         .select("id, nombre")
@@ -438,7 +454,12 @@ export async function verCodigo(codigo: string, ip: string): Promise<ResultadoVe
 
     // 2) Código de acceso (re-ingreso), sin consumirlo.
     const match = await buscarCodigoAcceso(admin, codigo);
-    if (!match) return (await esInvitacionVigente(admin, codigo)) ? { ok: false, motivo: "invitacion" } : { ok: false, motivo: "invalido" };
+    if (!match) {
+      if (!(await esInvitacionVigente(admin, codigo))) return { ok: false, motivo: "invalido" };
+      await intento.liberar();
+      return { ok: false, motivo: "invitacion" };
+    }
+    await intento.liberar();
 
     // Igual que el login: el cuidador emisor tiene que seguir vinculado.
     if (!(await vinculoAceptado(admin, match.elder_id, match.cuidador_id))) return { ok: false, motivo: "invalido" };

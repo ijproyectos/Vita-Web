@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { VitaIcon } from "@/lib/vita-icons";
-import { TAMANIO_MAXIMO_BYTES, TIPO_PDF, type DatosExtraidos } from "@/lib/estudios/tipos";
+import { TIPO_PDF, type DatosExtraidos } from "@/lib/estudios/tipos";
+import { MAX_BYTES_ESTUDIO } from "@/lib/subidas/logica";
+import { prepararParaSubir } from "@/lib/subidas/preparar";
 import { MedicosEstudio, ResultadosEstudio } from "@/components/vita/estudio-resultados";
 import { analizarEstudioAction, descartarArchivoEstudioAction, guardarEstudioAction } from "../estudio-actions";
 import type { EstudioParecido } from "@/lib/estudios/nucleo";
@@ -39,18 +41,25 @@ export function FormularioAgregarEstudio({ lugarDisponible }: { lugarDisponible:
   const [archivo, setArchivo] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
-  function elegirArchivo(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0] ?? null;
+  const [preparando, setPreparando] = useState(false);
+
+  async function elegirArchivo(e: React.ChangeEvent<HTMLInputElement>) {
+    const elegido = e.target.files?.[0] ?? null;
     e.target.value = ""; // permite volver a elegir el mismo archivo
-    if (f && f.size > TAMANIO_MAXIMO_BYTES) {
-      setErrorLocal("El archivo pesa más de 10 MB. Probá con una foto más liviana o un PDF más chico.");
+    if (!elegido) return;
+    setErrorLocal(null);
+    setPreparando(true);
+    const r = await prepararParaSubir(elegido, MAX_BYTES_ESTUDIO);
+    setPreparando(false);
+    if (!r.ok) {
+      setErrorLocal(r.mensaje);
       return;
     }
-    setErrorLocal(null);
+    const f = r.archivo;
     setArchivo(f);
     setPreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
-      return f && f.type !== TIPO_PDF ? URL.createObjectURL(f) : null;
+      return f.type !== TIPO_PDF ? URL.createObjectURL(f) : null;
     });
   }
 
@@ -135,7 +144,7 @@ export function FormularioAgregarEstudio({ lugarDisponible }: { lugarDisponible:
           <button
             type="button"
             onClick={() => camaraRef.current?.click()}
-            disabled={pendiente}
+            disabled={pendiente || preparando}
             className="flex items-center gap-3.5 rounded-[20px] bg-card p-4 text-left shadow-card transition-transform active:scale-[0.99] motion-reduce:transition-none"
           >
             <div className="flex size-[46px] shrink-0 items-center justify-center rounded-[15px] bg-chip-teal-bg text-chip-teal-ink">
@@ -149,7 +158,7 @@ export function FormularioAgregarEstudio({ lugarDisponible }: { lugarDisponible:
           <button
             type="button"
             onClick={() => archivoRef.current?.click()}
-            disabled={pendiente}
+            disabled={pendiente || preparando}
             className="flex items-center gap-3.5 rounded-[20px] bg-card p-4 text-left shadow-card transition-transform active:scale-[0.99] motion-reduce:transition-none"
           >
             <div className="flex size-[46px] shrink-0 items-center justify-center rounded-[15px] bg-chip-amber-bg text-chip-amber-ink">
@@ -160,6 +169,7 @@ export function FormularioAgregarEstudio({ lugarDisponible }: { lugarDisponible:
               <div className="mt-0.5 text-xs font-medium text-subtle">Un archivo guardado en el celular</div>
             </div>
           </button>
+          {preparando && <p className="text-center text-[12.5px] font-medium text-slate-brand">Preparando la foto…</p>}
         </div>
       ) : (
         <div className="flex flex-col gap-[18px]">

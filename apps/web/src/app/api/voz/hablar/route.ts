@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { LIMITES_VOZ } from "@/lib/limites/logica";
+import { CODIGO_CUPO_VOZ, consumirCupoVoz } from "@/lib/voz/cupo";
 import { verificarLimitePedidos } from "@/lib/limites/nucleo";
 import { createClientConDispositivo } from "@/lib/supabase/dispositivo";
 import { generarAudio, leerVoz } from "@/lib/voz/nucleo";
@@ -46,6 +47,15 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: `El texto es demasiado largo para leerlo en voz alta (máximo ${MAX_CARACTERES} caracteres).` },
       { status: 413 }
+    );
+  }
+
+  // Tope diario por persona y global (migración 069; falla abierto).
+  const cupo = await consumirCupoVoz(user.id, "hablar", texto.length);
+  if (!cupo.ok) {
+    return NextResponse.json(
+      { error: cupo.mensaje, codigo: CODIGO_CUPO_VOZ },
+      { status: 429, headers: { "Retry-After": String(cupo.reintentarEnSegundos) } }
     );
   }
 

@@ -240,6 +240,33 @@ export async function crearVinculoComoCuidador(
   return vinculo;
 }
 
+/** Motivo de `reclamar_vinculo_como_elder` (o del freno) -> resultado tipado. */
+export function rechazoDeReclamo(motivo: string): Extract<ResultadoReclamoElder, { error: string }> {
+  if (motivo === "codigo_no_encontrado") {
+    return { error: "codigo_no_encontrado", mensaje: "Este código no existe o ya fue usado." };
+  }
+  if (motivo === "codigo_expirado") {
+    return { error: "codigo_expirado", mensaje: "Este código ya venció." };
+  }
+  if (motivo === "ya_vinculado") {
+    return { error: "ya_vinculado", mensaje: "Ya estás vinculado con esa persona." };
+  }
+  if (motivo.includes("limite_cuidadores")) {
+    return { error: "limite_cuidadores", mensaje: MENSAJE_LIMITE_CUIDADORES };
+  }
+  if (motivo === "autovinculo_no_permitido") {
+    return {
+      error: "autovinculo_no_permitido",
+      mensaje:
+        "No podés usar un código que generaste vos. Pasáselo a la persona que cuidás para que lo ingrese en su celular.",
+    };
+  }
+  if (motivo === "demasiados_intentos") {
+    return { error: "demasiados_intentos", mensaje: "Demasiados intentos. Esperá unos minutos." };
+  }
+  return { error: "error_desconocido", mensaje: `No se pudo procesar el código: ${motivo}` };
+}
+
 /**
  * Reclama, para el usuario autenticado (el elder), un vínculo que un
  * cuidador inició por código — envuelve la RPC `security definer`
@@ -255,32 +282,7 @@ export async function reclamarVinculoComoElder(
     p_codigo: codigo,
   });
 
-  if (error) {
-    const motivo = error.message;
-    if (motivo === "codigo_no_encontrado") {
-      return { error: "codigo_no_encontrado", mensaje: "Este código no existe o ya fue usado." };
-    }
-    if (motivo === "codigo_expirado") {
-      return { error: "codigo_expirado", mensaje: "Este código ya venció." };
-    }
-    if (motivo === "ya_vinculado") {
-      return { error: "ya_vinculado", mensaje: "Ya estás vinculado con esa persona." };
-    }
-    if (motivo.includes("limite_cuidadores")) {
-      return { error: "limite_cuidadores", mensaje: MENSAJE_LIMITE_CUIDADORES };
-    }
-    if (motivo === "autovinculo_no_permitido") {
-      return {
-        error: "autovinculo_no_permitido",
-        mensaje:
-          "No podés usar un código que generaste vos. Pasáselo a la persona que cuidás para que lo ingrese en su celular.",
-      };
-    }
-    return {
-      error: "error_desconocido",
-      mensaje: `No se pudo procesar el código: ${error.message}`,
-    };
-  }
+  if (error) return rechazoDeReclamo(error.message);
 
   const fila = (data as { cuidador_id: string; nombre: string }[] | null)?.[0];
   if (!fila) {

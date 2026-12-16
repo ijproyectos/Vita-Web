@@ -15,6 +15,7 @@ import {
   decidirPago,
   esInitPointMp,
   esIdSeguro,
+  esPreapprovalPropio,
   httpWebhook,
   leerPagoAutorizado,
   leerPreapproval,
@@ -22,6 +23,7 @@ import {
   planificarDuplicados,
   TOPIC_PAGO_AUTORIZADO,
   type FalloApi,
+  type PreapprovalLeido,
   type RefAutorizada,
   type SuscripcionGuardada,
   type TopicSoportado,
@@ -291,6 +293,42 @@ export async function cancelarSuscripcionVitaPlus(
   return { ok: true };
 }
 
+// --- Baja de la cuenta -----------------------------------------------------------------------------------
+
+/**
+ * Corta en Mercado Pago TODAS las suscripciones no canceladas antes de borrar la cuenta (el borrado se lleva las
+ * filas en cascada y ya no habría cómo relacionar los cobros). Recibe el cliente admin porque lo llama
+ * `eliminarCuenta`. false = no se puede asegurar que los cobros estén cortados: la cuenta NO se borra.
+ * Un `pending` sin `preapproval_id` se saltea: la persona nunca recibió el link de pago; si igual existiera en
+ * Mercado Pago, lo cancela el webhook al no encontrarlo en la base.
+ */
+export async function cortarCobrosAntesDeEliminar(admin: Cliente, usuarioId: string): Promise<boolean> {
+  const { data, error } = await admin
+    .from("vita_plus_suscripciones")
+    .select("id, preapproval_id")
+    .eq("usuario_id", usuarioId)
+    .neq("estado", "cancelled");
+  // Sin la tabla (044 sin aplicar) no hay nada que cobrar.
+  if (error) return error.code === "42P01" || error.code === "PGRST205";
+  const filas = ((data ?? []) as Array<{ id: string; preapproval_id: string | null }>).filter((f) => f.preapproval_id);
+  if (filas.length === 0) return true;
+
+  const token = process.env.MP_ACCESS_TOKEN?.trim();
+  if (!token) return false;
+  const mp = crearClienteMp(token);
+  for (const fila of filas) {
+    const id = fila.preapproval_id as string;
+    const r = await mp.cancelar(id);
+    if (r.status < 200 || r.status >= 300) {
+      // Mercado Pago rechaza cancelar lo que ya está cancelado: se confirma leyendo.
+      const leido = esIdSeguro(id) ? await mp.leer(urlPreapproval(id)) : null;
+      if (leido?.clase !== "ok" || leerPreapproval(leido.json)?.estado !== "cancelled") return false;
+    }
+    await marcarCancelada(admin, fila.id);
+  }
+  return true;
+}
+
 // --- Botón de arrepentimiento (Res. 424/2020) -------------------------------------------------------------
 
 /**
@@ -428,6 +466,25 @@ async function ignorarAnotando(admin: Cliente, d: DatosNoAcreditado): Promise<Re
   return responder("ignorado", { ignored: d.motivo });
 }
 
+/**
+ * Preapproval que no está en la base. Si lo creó esta app (cuenta borrada) y sigue vivo, se cancela para que no
+ * siga cobrando; queda anotado ANTES de cancelar. Si no se puede asegurar que es nuestro, solo se anota.
+ */
+async function manejarDesconocido(admin: Cliente, mp: ClienteMp, pre: PreapprovalLeido | null, d: DatosNoAcreditado): Promise<RespuestaWebhook> {
+  const huerfano =
+    pre !== null &&
+    pre.estado !== null &&
+    pre.estado !== "cancelled" &&
+    esIdSeguro(pre.id) &&
+    esPreapprovalPropio(pre, construirBackUrl(process.env.NEXT_PUBLIC_SITE_URL));
+  if (!huerfano) return ignorarAnotando(admin, d);
+  if (!(await anotarNoAcreditado(admin, d))) return REINTENTAR();
+  console.error("vita+: suscripción sin cuenta, se cancela en Mercado Pago");
+  const r = await mp.cancelar(pre.id);
+  if (r.status < 200 || r.status >= 300) return REINTENTAR();
+  return responder("manejado", { handled: "orphan_cancelled" });
+}
+
 async function manejarPreapproval(admin: Cliente, mp: ClienteMp, id: string): Promise<RespuestaWebhook> {
   const leido = await mp.leer(urlPreapproval(id));
   if (leido.clase !== "ok") return respuestaFallo(leido.clase);
@@ -453,7 +510,7 @@ async function manejarPreapproval(admin: Cliente, mp: ClienteMp, id: string): Pr
     if (encontrada.fallo) return REINTENTAR();
   }
   const sub = encontrada.fila;
-  if (!sub) return ignorarAnotando(admin, evento("suscripcion_desconocida"));
+  if (!sub) return manejarDesconocido(admin, mp, info, evento("suscripcion_desconocida"));
 
   // Los términos tienen que ser los que guardamos al crear ESTA suscripción (el precio puede haber cambiado desde entonces).
   if (info.tieneMonto && !montoCoincide(info.monto, info.moneda, sub.ars_pesos)) {
@@ -518,18 +575,20 @@ async function manejarPagoAutorizado(admin: Cliente, mp: ClienteMp, id: string):
   let encontrada = await buscarSuscripcion(admin, "preapproval_id", preapprovalId);
   if (encontrada.fallo) return REINTENTAR();
   let referencia: string | null = null;
+  let preapprovalPadre: PreapprovalLeido | null = null;
   if (!encontrada.fila) {
     // El preapproval_id puede no estar guardado todavía (la notificación se adelantó): se relaciona por external_reference.
     if (!esIdSeguro(preapprovalId)) return ignorarAnotando(admin, anotar("suscripcion_desconocida"));
     const padre = await mp.leer(urlPreapproval(preapprovalId));
     if (padre.clase !== "ok") return respuestaFallo(padre.clase);
-    referencia = leerPreapproval(padre.json)?.referenciaExterna ?? null;
+    preapprovalPadre = leerPreapproval(padre.json);
+    referencia = preapprovalPadre?.referenciaExterna ?? null;
     if (!referencia) return ignorarAnotando(admin, anotar("suscripcion_desconocida"));
     encontrada = await buscarSuscripcion(admin, "external_reference", referencia);
     if (encontrada.fallo) return REINTENTAR();
   }
   const sub = encontrada.fila;
-  if (!sub) return ignorarAnotando(admin, anotar("suscripcion_desconocida", { referencia }));
+  if (!sub) return manejarDesconocido(admin, mp, preapprovalPadre, anotar("suscripcion_desconocida", { referencia }));
 
   const decision = decidirPago(info, { preapproval_id: sub.preapproval_id ?? preapprovalId, ars_pesos: sub.ars_pesos });
   if (decision.tipo === "ignorar") {

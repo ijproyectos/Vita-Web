@@ -233,11 +233,13 @@ export interface PreapprovalLeido {
   monto: unknown;
   moneda: unknown;
   tieneMonto: boolean;
+  razon: string | null;
+  backUrl: string | null;
 }
 
 export function leerPreapproval(json: unknown): PreapprovalLeido | null {
   if (typeof json !== "object" || json === null) return null;
-  const { id, status, external_reference, auto_recurring } = json as Record<string, unknown>;
+  const { id, status, external_reference, auto_recurring, reason, back_url } = json as Record<string, unknown>;
   if (typeof id !== "string" || id === "") return null;
   let monto: unknown = null;
   let moneda: unknown = null;
@@ -255,7 +257,29 @@ export function leerPreapproval(json: unknown): PreapprovalLeido | null {
     monto,
     moneda,
     tieneMonto,
+    razon: typeof reason === "string" ? reason : null,
+    backUrl: typeof back_url === "string" ? back_url : null,
   };
+}
+
+/** `reason` de todo preapproval que vita creó alguna vez (el anual ya no se ofrece). */
+const RAZONES_VITA_PLUS: ReadonlySet<string> = new Set(["vita+ mensual", "vita+ anual"]);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * ¿Un preapproval que NO está en la base lo creó esta app en ESTE sitio? Se exigen las tres marcas que pone
+ * `construirCuerpoPreapproval`: referencia uuid, `reason` de vita+ y `back_url` de este sitio (así un checkout de
+ * otra app de la misma cuenta, o de un entorno local, nunca se toca). Ante cualquier duda, false.
+ */
+export function esPreapprovalPropio(info: PreapprovalLeido, backUrlEsperada: string | null): boolean {
+  if (!backUrlEsperada || !info.backUrl || !info.razon || !info.referenciaExterna) return false;
+  if (!UUID.test(info.referenciaExterna) || !RAZONES_VITA_PLUS.has(info.razon)) return false;
+  try {
+    const url = new URL(info.backUrl);
+    return `${url.origin}${url.pathname}` === backUrlEsperada;
+  } catch {
+    return false;
+  }
 }
 
 export interface PagoAutorizadoLeido {

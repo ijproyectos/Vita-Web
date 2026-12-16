@@ -14,6 +14,8 @@
 // reproducción de una frase, el chat de texto ya la mostró, no hay nada que
 // romper — simplemente esa frase no se escucha.
 
+import { toast } from "sonner";
+
 // WAV de un sample en silencio — un audio real pero inaudible, suficiente
 // para "desbloquear" <audio>.play() en Safari/iOS, donde la reproducción
 // programática está bloqueada si no ocurre dentro del mismo gesto
@@ -93,6 +95,13 @@ export function cancelarVoz(): void {
   }
 }
 
+/** El tope diario se avisa una vez (mismo id de toast); el resto de los fallos queda en silencio. */
+async function avisarCupoAgotado(respuesta: Response): Promise<void> {
+  if (respuesta.status !== 429) return;
+  const datos = (await respuesta.json().catch(() => null)) as { error?: string; codigo?: string } | null;
+  if (datos?.codigo === "cupo_voz" && datos.error) toast.message(datos.error, { id: "cupo-voz" });
+}
+
 /** Pide el audio de una frase a /api/voz/hablar. Nunca lanza: null si falla. */
 export async function obtenerAudioBlob(texto: string): Promise<Blob | null> {
   if (!texto.trim()) return null;
@@ -102,7 +111,10 @@ export async function obtenerAudioBlob(texto: string): Promise<Blob | null> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ texto }),
     });
-    if (!respuesta.ok) return null;
+    if (!respuesta.ok) {
+      await avisarCupoAgotado(respuesta);
+      return null;
+    }
     return await respuesta.blob();
   } catch {
     return null;

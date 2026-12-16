@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/notificaciones/familia", () => ({ avisarPersonaEnVita: vi.fn() }));
-vi.mock("@/lib/cuidadores/nucleo", () => ({ generarCodigo: () => "123456", reclamarVinculoComoElder: vi.fn() }));
+vi.mock("@/lib/cuidadores/nucleo", () => ({ generarCodigo: () => "123456" }));
 const createAdminClient = vi.fn();
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => createAdminClient() }));
 
@@ -47,6 +47,7 @@ function armar(cuenta: Cuenta) {
   const insert = vi.fn(async () => ({ error: null }));
   createAdminClient.mockReturnValue({
     from: consulta,
+    rpc: async () => ({ data: 1, error: null }),
     auth: { admin: { getUserById: async () => ({ data: { user: cuenta }, error: null }), generateLink } },
   });
   const verifyOtp = vi.fn(async () => ({ data: { user: { id: "elder" } }, error: null }));

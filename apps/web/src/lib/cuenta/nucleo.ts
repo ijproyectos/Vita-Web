@@ -1,6 +1,8 @@
 import "server-only";
 
+import { CORREO_SOPORTE } from "@/lib/legal/datos";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { cortarCobrosAntesDeEliminar } from "@/lib/vita-plus/nucleo";
 
 const BUCKET_ESTUDIOS = "estudios";
 const PAGINA = 100;
@@ -19,6 +21,9 @@ export type ResultadoEliminarCuenta = { ok: true } | { ok: false; error: string 
  * fallara después, el usuario sigue existiendo y puede reintentar, en vez
  * de quedar fotos de estudios huérfanas sin dueño.
  *
+ * Antes que nada se cancela la suscripción de vita+ en Mercado Pago: el
+ * cascade borra las filas y los cobros seguirían. Si no se puede, no se borra nada.
+ *
  * La identidad de Google (única integración real) vive en auth.identities
  * y se borra junto con el usuario.
  *
@@ -28,6 +33,14 @@ export type ResultadoEliminarCuenta = { ok: true } | { ok: false; error: string 
  */
 export async function eliminarCuenta(usuarioId: string): Promise<ResultadoEliminarCuenta> {
   const admin = createAdminClient();
+
+  // 0. Cobros de vita+.
+  if (!(await cortarCobrosAntesDeEliminar(admin, usuarioId))) {
+    return {
+      ok: false,
+      error: `No pudimos cancelar tu suscripción de vita+ en Mercado Pago, así que no eliminamos tu cuenta para que no te sigan cobrando. Probá de nuevo en unos minutos o escribinos a ${CORREO_SOPORTE}.`,
+    };
+  }
 
   // 1. Archivos de estudios: carpeta `<usuarioId>/` del bucket privado.
   for (;;) {
