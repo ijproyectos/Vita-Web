@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/dal";
 import * as perfilNucleo from "@/lib/perfil/nucleo";
-import * as cuidadoresNucleo from "@/lib/cuidadores/nucleo";
 import type { UsoApp } from "@/lib/perfil/tipos";
 import type { MotivoReclamoElderRechazado } from "@/lib/cuidadores/tipos";
 import { headers } from "next/headers";
