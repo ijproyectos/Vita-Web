@@ -53,8 +53,8 @@ import { createClient } from "@supabase/supabase-js";
  * autenticado por la firma `x-signature` (HMAC con `MP_WEBHOOK_SECRET`) ANTES de tocar nada, que re-pide el recurso a
  * Mercado Pago con nuestro token y acredita vita+ solo por un pago aprobado cuyo monto es el guardado para esa
  * suscripción; (2) crear y cancelar la suscripción desde `/api/vita-plus`, DESPUÉS de autenticar la sesión: el
- * `usuario_id` sale de ella, el precio y la cotización los calcula el servidor (el cliente solo manda la clave del
- * plan) y las RPC de escritura de la 044 las ejecuta solo service_role. Nunca devuelve ids ni datos de Mercado Pago.
+ * `usuario_id` sale de ella, el precio lo fija el servidor (el cliente no manda montos)
+ * y las RPC de escritura de las migraciones 044/068 las ejecuta solo service_role. Nunca devuelve ids ni datos de Mercado Pago.
  * Al dar de baja, guarda además el motivo opcional (`vita_plus_motivos_baja`, migración 059: lista cerrada, sin texto
  * libre) para el `usuario_id` de la sesión, después de cancelar con éxito.
  *

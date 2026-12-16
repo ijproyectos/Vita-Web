@@ -4,18 +4,12 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { VitaIcon } from "@/lib/vita-icons";
-import { cn } from "@/lib/utils";
 import {
   fechaLarga,
-  formatoCotizacion,
-  formatoUsd,
-  PLANES_VITA_PLUS,
-  textoPesosPorPeriodo,
-  type CotizacionPlanes,
+  textoPrecioMensual,
   type EstadoVitaPlus,
   MOTIVOS_BAJA,
   type MotivoBaja,
-  type PlanVitaPlus,
 } from "@/lib/vita-plus/planes";
 
 // Lo que vita+ desbloquea frente al plan gratis (lib/plan-gratis/logica.ts): cuidadores ilimitados, conteos de
@@ -26,8 +20,6 @@ const BENEFICIOS = [
   "Estudios médicos sin tope (gratis: 1 por mes)",
   "Más respuestas por día con vita (gratis: 5)",
 ];
-
-const PLANES = [PLANES_VITA_PLUS.anual, PLANES_VITA_PLUS.mensual];
 
 // Lugares del diagrama (coordenadas del diseño, viewBox 353x300). Son lugares
 // vacíos ilustrativos: no representan personas reales.
@@ -72,15 +64,13 @@ export function PantallaVitaPlus({
   estado: EstadoVitaPlus;
 }) {
   const router = useRouter();
-  const [plan, setPlan] = useState<PlanVitaPlus>("anual");
   const [estado, setEstado] = useState(estadoInicial);
-  const [cotizacion, setCotizacion] = useState<CotizacionPlanes | null>(null);
   const [procesando, setProcesando] = useState(false);
   const [confirmandoCancelar, setConfirmandoCancelar] = useState(false);
   const [motivoBaja, setMotivoBaja] = useState<MotivoBaja | null>(null);
   const [cancelando, setCancelando] = useState(false);
   // Confirmación previa al pago: la persona ve cuánto se cobra en pesos ANTES de ir a Mercado Pago.
-  const [porPagar, setPorPagar] = useState<{ initPoint: string; pesos: number; fx: number; plan: PlanVitaPlus } | null>(null);
+  const [porPagar, setPorPagar] = useState<{ initPoint: string; pesos: number } | null>(null);
   const [confirmandoArrepentimiento, setConfirmandoArrepentimiento] = useState(false);
   const [arrepintiendo, setArrepintiendo] = useState(false);
   // Canje de un código promocional ("Tengo un código"): no depende de Mercado Pago.
@@ -88,19 +78,6 @@ export function PantallaVitaPlus({
   const [codigo, setCodigo] = useState("");
   const [canjeando, setCanjeando] = useState(false);
   const [errorCodigo, setErrorCodigo] = useState<string | null>(null);
-
-  // La cotización se muestra para que se sepa cuántos pesos se cobran; al crear, el servidor vuelve a pedirla.
-  useEffect(() => {
-    if (!habilitado || estado.activo) return;
-    let cancelado = false;
-    void pedirApi({ action: "cotizar" }).then((r) => {
-      if (cancelado || !r.ok) return;
-      setCotizacion((r.datos.cotizacion as CotizacionPlanes | undefined) ?? null);
-    });
-    return () => {
-      cancelado = true;
-    };
-  }, [habilitado, estado.activo]);
 
   // Volver con "atrás" desde Mercado Pago restaura la página tal cual estaba (con el botón trabado).
   useEffect(() => {
@@ -114,16 +91,15 @@ export function PantallaVitaPlus({
   async function suscribirme() {
     if (procesando) return;
     setProcesando(true);
-    const r = await pedirApi({ action: "crear", plan });
+    const r = await pedirApi({ action: "crear" });
     const initPoint = r.datos.initPoint;
     const pesos = r.datos.pesos;
-    const fx = r.datos.fx;
-    if (!r.ok || typeof initPoint !== "string" || typeof pesos !== "number" || typeof fx !== "number") {
+    if (!r.ok || typeof initPoint !== "string" || typeof pesos !== "number") {
       toast.error(mensajeDe(r.datos));
       setProcesando(false);
       return;
     }
-    setPorPagar({ initPoint, pesos, fx, plan });
+    setPorPagar({ initPoint, pesos });
     setProcesando(false);
   }
 
@@ -185,9 +161,6 @@ export function PantallaVitaPlus({
     toast.success("Diste de baja vita+. No se te va a cobrar más.");
     router.refresh();
   }
-
-  const def = PLANES_VITA_PLUS[plan];
-  const pesosPlan = cotizacion?.pesos[plan] ?? null;
 
   return (
     <div className="fixed inset-0 z-[55] mx-auto flex max-w-md flex-col bg-canvas pt-[max(env(safe-area-inset-top),14px)]">
@@ -380,12 +353,10 @@ export function PantallaVitaPlus({
 ) : porPagar ? (
           <div role="alertdialog" aria-label="Confirmar pago" className="flex flex-col gap-2.5 rounded-[var(--radius-item)] bg-card p-4 text-center shadow-card">
             <p className="font-heading text-[17px] font-extrabold tracking-[-0.02em]">
-              Vas a pagar {textoPesosPorPeriodo(porPagar.plan, porPagar.pesos)}
+              Vas a pagar {textoPrecioMensual(porPagar.pesos)}
             </p>
             <p className="text-[12.5px] font-medium text-slate-brand">
-              Dólar oficial de hoy: $ {formatoCotizacion(porPagar.fx)}.
-              {porPagar.plan === "anual" ? ` Equivale a ${formatoUsd(PLANES_VITA_PLUS.anual.usdCentavos)} una vez por año.` : ""} Se renueva
-              automáticamente con ese mismo importe en pesos.
+              Se renueva automáticamente cada mes con ese mismo importe.
             </p>
             <button
               type="button"
@@ -402,26 +373,7 @@ export function PantallaVitaPlus({
           </div>
         ) : (
           <>
-            <div role="radiogroup" aria-label="Plan" className="flex rounded-full bg-muted p-1">
-              {PLANES.map((p) => {
-                const activo = plan === p.clave;
-                return (
-                  <button
-                    key={p.clave}
-                    type="button"
-                    role="radio"
-                    aria-checked={activo}
-                    onClick={() => setPlan(p.clave)}
-                    className={cn(
-                      "flex flex-1 items-center justify-center gap-1.5 rounded-full px-2 py-2.5 text-[13px] font-bold transition-all motion-reduce:transition-none",
-                      activo ? "bg-card text-foreground shadow-item" : "text-slate-brand",
-                    )}
-                  >
-                    {p.label} · {formatoUsd(p.usdPorMesCentavos)}/mes
-                  </button>
-                );
-              })}
-            </div>
+            <p className="text-center font-heading text-[22px] font-extrabold tracking-[-0.02em]">{textoPrecioMensual()}</p>
             {habilitado ? (
               <>
                 <button
@@ -432,14 +384,8 @@ export function PantallaVitaPlus({
                 >
                   {procesando ? "Un momento…" : "Suscribirme"}
                 </button>
-                <p className="text-center text-[12px] font-medium text-slate-brand">
-                  {plan === "anual" ? `Se cobra una vez por año: ${formatoUsd(def.usdCentavos)}. ` : ""}
-                  {cotizacion && pesosPlan !== null
-                    ? `Se cobra en pesos: ${textoPesosPorPeriodo(plan, pesosPlan)} (dólar oficial de hoy, $ ${formatoCotizacion(cotizacion.fx)}).`
-                    : "Se cobra en pesos al dólar oficial del día en que te suscribís."}
-                </p>
                 <p className="text-center text-[11.5px] font-medium text-subtle">
-                  Se renueva automáticamente. Podés darlo de baja cuando quieras desde Perfil.
+                  Se renueva automáticamente cada mes. Podés darlo de baja cuando quieras desde Perfil.
                 </p>
               </>
             ) : (

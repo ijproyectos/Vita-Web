@@ -61,7 +61,6 @@ import {
   diasDeAdherencia,
   fechaAyerEnAR,
   fechaDeTomaEnAR,
-  existiaParaDosis,
   filtrarDosisDeAyerVencidas,
   horaEnAR,
 } from "./fechas";

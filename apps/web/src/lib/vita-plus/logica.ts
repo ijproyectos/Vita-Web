@@ -306,7 +306,7 @@ export type DecisionPago =
 
 /**
  * ¿Este pago autorizado otorga vita+? Solo si está APROBADO y su monto/moneda son EXACTAMENTE los que
- * guardamos al crear esa suscripción (el monto en pesos depende del dólar de ese día, no es una constante).
+ * guardamos al crear esa suscripción (cada una conserva su precio: no se compara con el vigente).
  */
 export function decidirPago(info: PagoAutorizadoLeido, sub: Pick<SuscripcionGuardada, "preapproval_id" | "ars_pesos">): DecisionPago {
   if (info.estadoPago !== "approved") return { tipo: "ignorar", motivo: "no_aprobado" };

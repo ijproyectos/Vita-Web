@@ -187,7 +187,7 @@ function leerUsoDia(r: Obj): UsoDia {
 }
 
 export type VinculoNombre = { id: string; nombre: string | null; rol: string; desde: string | null };
-export type SuscripcionFila = { plan: string; estado: string; meses: number; usdCentavos: number; arsPesos: number; creada: string | null };
+export type SuscripcionFila = { plan: string; estado: string; meses: number; arsPesos: number; creada: string | null };
 export type PagoFila = { pagoId: string; arsPesos: number; meses: number; creado: string | null };
 
 export type UsuarioDetalle = {
@@ -257,7 +257,6 @@ export function leerUsuarioDetalle(filas: unknown): UsuarioDetalle | null {
       plan: txt(r.plan),
       estado: txt(r.estado),
       meses: num(r.meses),
-      usdCentavos: num(r.usd_centavos),
       arsPesos: num(r.ars_pesos),
       creada: txtONull(r.creada),
     })),

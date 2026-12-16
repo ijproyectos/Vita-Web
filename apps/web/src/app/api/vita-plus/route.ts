@@ -6,12 +6,11 @@ import { origenPermitido } from "@/lib/vita-plus/logica";
 import { vitaPlusConfigurado } from "@/lib/vita-plus/mercadopago";
 import {
   cancelarSuscripcionVitaPlus,
-  cotizarVitaPlus,
   crearSuscripcionVitaPlus,
   ejercerArrepentimientoVitaPlus,
   obtenerEstadoVitaPlus,
 } from "@/lib/vita-plus/nucleo";
-import { esPlanVitaPlus, esMotivoBaja } from "@/lib/vita-plus/planes";
+import { esMotivoBaja } from "@/lib/vita-plus/planes";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,14 +28,13 @@ function hostPublico(request: Request): string | null {
 
 /**
  * vita+ desde la app (sesión de Supabase, mismo-origen). Una sola entrada con `action`:
- * - cotizar: pesos que se cobrarían por cada plan al dólar oficial de ahora.
- * - crear { plan }: crea la suscripción en Mercado Pago y devuelve `initPoint` + los pesos reales a cobrar.
+ * - crear: crea la suscripción mensual en Mercado Pago y devuelve `initPoint` + los pesos a cobrar.
  * - estado: estado de vita+ de la cuenta (lo consulta la pantalla de gracias).
  * - cancelar: corta los cobros futuros; vita+ sigue hasta lo ya pagado.
  * - canjear { codigo }: canjea un código promocional de vita+ (15 días o sin vencimiento). No depende de Mercado Pago.
  * - arrepentimiento: botón de arrepentimiento (Res. 424/2020), solo dentro de los 10 días del primer cobro:
  *   registra el pedido, cancela en Mercado Pago y avisa a soporte; el reembolso lo procesa una persona.
- * El cliente nunca manda montos: solo la clave del plan. Nunca lanza: siempre responde JSON.
+ * El cliente nunca manda montos. Nunca lanza: siempre responde JSON.
  */
 export async function POST(request: Request) {
   if (!origenPermitido(request.headers.get("origin"), hostPublico(request))) {
@@ -66,16 +64,12 @@ export async function POST(request: Request) {
         const estado = await obtenerEstadoVitaPlus(supabase);
         return json({ habilitado: vitaPlusConfigurado(), estado });
       }
-      case "cotizar": {
-        const r = await cotizarVitaPlus();
-        if (!r.ok) return json({ error: r.mensaje }, 503);
-        return json({ cotizacion: r.cotizacion });
-      }
       case "crear": {
-        if (!esPlanVitaPlus(cuerpo.plan)) return json({ error: "Plan inválido." }, 400);
-        const r = await crearSuscripcionVitaPlus(supabase, { id: user.id, email: user.email }, cuerpo.plan);
+        // Una pestaña vieja puede pedir el anual: no se le crea otra cosa que la que vio.
+        if (cuerpo.plan !== undefined && cuerpo.plan !== "mensual") return json({ error: "Ese plan ya no está disponible. Recargá la página." }, 400);
+        const r = await crearSuscripcionVitaPlus(supabase, { id: user.id, email: user.email });
         if (!r.ok) return json({ error: r.mensaje, codigo: r.codigo }, r.http);
-        return json({ initPoint: r.initPoint, pesos: r.pesos, fx: r.fx });
+        return json({ initPoint: r.initPoint, pesos: r.pesos });
       }
       case "cancelar": {
         const r = await cancelarSuscripcionVitaPlus(supabase, user.id, esMotivoBaja(cuerpo.motivo) ? cuerpo.motivo : null);
