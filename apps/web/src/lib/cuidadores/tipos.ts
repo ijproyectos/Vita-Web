@@ -64,6 +64,7 @@ export type MotivoReclamoElderRechazado =
   | "ya_vinculado"
   | "autovinculo_no_permitido"
   | "limite_cuidadores"
+  | "demasiados_intentos"
   | "error_desconocido";
 
 /**

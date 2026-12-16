@@ -7,6 +7,10 @@ import * as perfilNucleo from "@/lib/perfil/nucleo";
 import * as cuidadoresNucleo from "@/lib/cuidadores/nucleo";
 import type { UsoApp } from "@/lib/perfil/tipos";
 import type { MotivoReclamoElderRechazado } from "@/lib/cuidadores/tipos";
+import { headers } from "next/headers";
+import { hashIp } from "@/lib/acceso-codigo/nucleo";
+import { reclamarVinculoConFreno } from "@/lib/cuidadores/freno-codigo";
+import { ipDeHeaders } from "@/lib/limites/logica";
 
 // Las acciones que terminan en redirect() solo "devuelven" si algo falló
 // (redirect lanza un control-flow error que Next intercepta): nunca lanzan.
@@ -63,6 +67,7 @@ const MENSAJE_POR_MOTIVO_CODIGO: Record<MotivoReclamoElderRechazado, string> = {
   ya_vinculado: "Ya estás vinculado con esa persona.",
   autovinculo_no_permitido:
     "No podés usar un código que generaste vos. Pasáselo a la persona que cuidás para que lo ingrese en su celular.",
+  demasiados_intentos: "Probaste muchos códigos seguidos. Esperá unos minutos y volvé a intentar.",
   limite_cuidadores: "El plan gratis incluye 1 cuidador por persona. Con vita+ podés sumar todos los que quieras.",
   error_desconocido: "No pudimos procesar el código. Probá de nuevo en unos minutos.",
 };
@@ -86,7 +91,8 @@ export async function reclamarCodigoAction(
   }
 
   const supabase = await createClient();
-  const resultado = await cuidadoresNucleo.reclamarVinculoComoElder(supabase, codigo);
+  const ip = ipDeHeaders(await headers());
+  const resultado = await reclamarVinculoConFreno(supabase, { usuarioId: usuario.id, codigo, ipHash: ip ? hashIp(ip) : null });
 
   if ("error" in resultado) {
     return { status: "error", mensaje: MENSAJE_POR_MOTIVO_CODIGO[resultado.error] };
