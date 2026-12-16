@@ -2,7 +2,7 @@
 // PURO (sin base de datos ni `server-only`): separado de nucleo.ts, que lo
 // re-exporta con los mismos nombres, así ningún import de la app cambió.
 import type { DiaSemana, Medicamento } from "./tipos";
-import { esEspaciado, tocaEnFecha, type ReglaToma } from "./frecuencia";
+import { esEspaciado, intervaloDe, tocaEnFecha, type ReglaToma } from "./frecuencia";
 import { fechaEnAR } from "@/lib/tiempo-ar";
 
 const DIAS_POR_INDICE: DiaSemana[] = [
@@ -125,15 +125,25 @@ export function aplicaEnDia(medicamento: Pick<Medicamento, "dias_recurrentes">, 
 }
 
 /**
+ * ¿El medicamento ya existía esa fecha (AR)? Mismo criterio que `esperadosEn`: con intervalo cuenta el alta
+ * (`fecha_inicio` es el punto de partida y puede ser anterior); sin él, `fecha_inicio` si está cargada.
+ */
+function existiaEn(m: ReglaToma & { created_at?: string }, fecha: string): boolean {
+  const alta = m.created_at ? fechaEnAR(new Date(m.created_at)) : null;
+  const desde = intervaloDe(m) ? alta : (m.fecha_inicio?.slice(0, 10) ?? alta);
+  return desde === null || desde <= fecha;
+}
+
+/**
  * Dosis de AYER aún vencidas en la ventana de medianoche: las que aplicaban
- * el día de la semana de ayer (AR), no figuran en `tomadas` (ids de
+ * ayer (AR) con el medicamento ya dado de alta, no figuran en `tomadas` (ids de
  * medicamento con `tomado=true`) y superan la gracia cruzando las 00:00.
  * Pura; `[]` fuera de la ventana. Quien arma `tomadas` debe mirar
  * `medicamentos_tomas.fecha = ayerAR` (o hoy AR si ya se marcó pasada la
  * medianoche sin indicar la fecha de la dosis): `marcarTomado` graba la fecha
  * AR de la dosis.
  */
-export function filtrarDosisDeAyerVencidas<T extends Pick<Medicamento, "hora_programada" | "dias_recurrentes" | "fecha_fin"> & ReglaToma & { id: string }>(
+export function filtrarDosisDeAyerVencidas<T extends Pick<Medicamento, "hora_programada" | "dias_recurrentes" | "fecha_fin"> & ReglaToma & { id: string; created_at?: string }>(
   meds: T[],
   tomadas: Set<string>,
   ahora: Date,
@@ -144,6 +154,7 @@ export function filtrarDosisDeAyerVencidas<T extends Pick<Medicamento, "hora_pro
   return meds.filter(
     (m) =>
       tocaEnFecha(m, fechaAyer) &&
+      existiaEn(m, fechaAyer) &&
       !tomadas.has(m.id) &&
       // Un remedio espaciado (más de 10 días) olvidado se sigue pidiendo todo el día siguiente.
       (esEspaciado(m) || esDosisDeAyerVencida(m.hora_programada, horaAhora, minutosGracia))

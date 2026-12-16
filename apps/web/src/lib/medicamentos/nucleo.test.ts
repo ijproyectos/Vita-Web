@@ -130,6 +130,23 @@ describe("filtrarDosisDeAyerVencidas", () => {
   });
 });
 
+describe("filtrarDosisDeAyerVencidas y la fecha de alta", () => {
+  const ahora = new Date("2026-10-11T03:10:00Z"); // 00:10 AR del 11/10 (ayer: 10/10)
+  const base = { id: "a", hora_programada: "23:50", dias_recurrentes: [] as DiaSemana[] };
+
+  it("no pide la dosis de un día anterior al alta", () => {
+    expect(filtrarDosisDeAyerVencidas([{ ...base, created_at: "2026-10-11T03:05:00Z" }], new Set(), ahora, 0)).toEqual([]);
+  });
+  it("el día del alta se toma en hora de Argentina", () => {
+    // 22:00 AR del 10/10 (en UTC ya es 11/10)
+    expect(filtrarDosisDeAyerVencidas([{ ...base, created_at: "2026-10-11T01:00:00Z" }], new Set(), ahora, 0)).toHaveLength(1);
+  });
+  it("con intervalo cuenta el alta, no el punto de partida", () => {
+    const med = { ...base, created_at: "2026-10-11T03:05:00Z", fecha_inicio: "2026-10-10", intervalo_cantidad: 2, intervalo_unidad: "meses" };
+    expect(filtrarDosisDeAyerVencidas([med], new Set(), ahora, 0)).toEqual([]);
+  });
+});
+
 describe("fechaDeTomaEnAR con remedio espaciado", () => {
   const mediodia = new Date("2026-10-11T18:00:00Z"); // 15:00 AR del 11/10
   it("acepta ayer todo el día solo si se indica", () => {

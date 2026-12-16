@@ -615,6 +615,8 @@ export async function actualizarHorario(
       grupo.dias_recurrentes = [];
     } else {
       // Vuelve a días de la semana: todas sus tomas, con los días pedidos (vacío = todos).
+      // `fecha_inicio` era el punto de partida del intervalo: si queda, el historial la toma como fecha de alta.
+      grupo.fecha_inicio = null;
       grupo.dias_recurrentes = diasNuevos ?? [];
     }
     const { error: errorGrupo } = await supabase.from("medicamentos").update(grupo).in("id", ids).eq("usuario_id", usuarioId);
@@ -724,7 +726,9 @@ export async function actualizarGrupo(
   if (intervalo !== undefined && hayColumnasIntervalo) {
     compartido.intervalo_cantidad = intervalo?.cantidad ?? null;
     compartido.intervalo_unidad = intervalo?.unidad ?? null;
+    // Al quitar un intervalo también se va su punto de partida; una `fecha_inicio` sin intervalo no se toca.
     if (intervalo) compartido.fecha_inicio = intervalo.desde;
+    else if (filas.some((f) => f.intervalo_cantidad != null)) compartido.fecha_inicio = null;
   }
   // Sin la migración 056 la fila no trae `droga`: no se manda (ver faltaColumnaDroga).
   if (droga !== undefined && hayColumnaDroga) compartido.droga = droga;
