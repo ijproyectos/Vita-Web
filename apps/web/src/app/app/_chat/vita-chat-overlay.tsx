@@ -16,7 +16,7 @@ import { BarraUso, barraUsoTono, sinCupo, textoConsultas, textoRestante } from "
 import type { UsoDiario } from "@/lib/uso-ia/tipos";
 import { MensajeBurbuja, type MensajeChatUI } from "./mensaje-burbuja";
 import { leerTarjetas } from "@/lib/chat/tarjetas";
-import { diaEnAR, hayMensajesDeHoy, separadorAntes } from "@/lib/chat/hilo";
+import { agregadosDesde, diaEnAR, hayMensajesDeHoy, separadorAntes } from "@/lib/chat/hilo";
 import type { MensajeChat } from "@/lib/chat/tipos";
 import { useSilencioVita } from "@/lib/voz/usar-silencio";
 import { useGrabacionVoz } from "@/lib/voz/usar-grabacion-voz";
@@ -185,9 +185,15 @@ export function VitaChatOverlay({
     iniciar: iniciarVoz,
     detener: detenerVoz,
     terminar: terminarVoz,
+    obtenerEstado: obtenerEstadoVoz,
   } = useGrabacionVoz({
     manual: true,
     onTranscripcion: onTranscripcionVoz,
+    onDescartado: () => {
+      modoVozRef.current = false;
+      setModoVoz(false);
+      mostrarAyudaMic();
+    },
     onError: (mensaje) => {
       toast.error(mensaje);
       detenerVoz();
@@ -285,7 +291,8 @@ export function VitaChatOverlay({
   function soltarMic() {
     if (!apretadoRef.current) return;
     apretadoRef.current = false;
-    if (new Date().getTime() - inicioVozRef.current < 500) {
+    // Si todavía no graba (se soltó con el permiso abierto) no hubo turno de voz.
+    if (obtenerEstadoVoz() !== "grabando" || new Date().getTime() - inicioVozRef.current < 500) {
       detenerVoz();
       mostrarAyudaMic();
       return;
@@ -296,14 +303,25 @@ export function VitaChatOverlay({
     terminarVoz();
   }
 
+  // Teclado: mantener Espacio o Enter sobre el micrófono, igual que con el dedo.
+  function teclaMic(e: React.KeyboardEvent, accion: () => void) {
+    if (e.key !== " " && e.key !== "Enter") return;
+    e.preventDefault();
+    if (!e.repeat) accion();
+  }
+
+  // Día (AR) de este render: si cambia con el chat abierto, el hilo se vuelve a cargar.
+  const hoyAR = diaEnAR(new Date().toISOString());
+
   // Carga el hilo (últimos 7 días) y el uso recién la primera vez que se abre, no en cada carga de página (el
   // overlay está siempre montado). `cargadoRef` es un ref (no estado) a propósito: marcarlo no debe disparar un
   // re-render, así que no cae en la regla de "no setState síncrono en un efecto": el estado se actualiza dentro
   // del .then() (async), nunca en el cuerpo del efecto.
   useEffect(() => {
     if (!abierto || enviando) return;
-    const hoy = diaEnAR(new Date().toISOString());
+    const hoy = hoyAR;
     if (cargadoRef.current && diaCargadoRef.current === hoy) return;
+    const inicioCarga = new Date().toISOString();
     // Ya había un hilo cargado de otro día: se rearma desde cero (bienvenida y botones si hoy no hubo charla).
     const recarga = cargadoRef.current;
     cargadoRef.current = true;
@@ -316,7 +334,7 @@ export function VitaChatOverlay({
         if (guardados.length === 0 || !hayMensajesDeHoy(guardados, Date.now())) {
           // Primera vez del día: se queda la bienvenida (vita se sigue acordando: la memoria la arma el servidor).
           if (recarga) {
-            setMensajes([mensajeBienvenida()]);
+            setMensajes((prev) => [mensajeBienvenida(), ...agregadosDesde(prev, inicioCarga)]);
             setHayMas(false);
             setPrefijo(0);
             setMoodAvatar("idle");
@@ -324,18 +342,21 @@ export function VitaChatOverlay({
           return;
         }
         // Si la persona ya escribió mientras cargaba, lo nuevo queda debajo; la bienvenida sobra con historia.
-        setMensajes((prev) => (recarga ? guardados : [...guardados, ...prev.filter((m) => !m.bienvenida)]));
+        setMensajes((prev) => [...guardados, ...agregadosDesde(prev, recarga ? inicioCarga : "")]);
         setHayMas(r.status === "success" && r.hayMas);
         if (recarga) setPrefijo(0);
         requestAnimationFrame(() => finRef.current?.scrollIntoView({ behavior: "instant" }));
       })
-      .catch(() => setHiloListo(true));
+      .catch(() => {
+        setHiloListo(true);
+        // Si falla la recarga del día nuevo no queda el esqueleto para siempre; se reintenta al reabrir.
+        setDiaHilo(hoy);
+        diaCargadoRef.current = null;
+      });
     obtenerUsoHoyAction()
       .then(setUso)
       .catch(() => {});
-    // enviando se lee solo para no rearmar en medio de una respuesta: no tiene que volver a disparar el efecto.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [abierto]);
+  }, [abierto, enviando, hoyAR]);
 
   // Nudge desde otra pantalla (ej. "¿Cómo te sentís hoy?" de Home) — se
   // suma como si vita lo preguntara, no se auto-envía en nombre del
@@ -396,6 +417,11 @@ export function VitaChatOverlay({
     let huboErrorEvento = false;
     let cortado = false;
     let reintentarAuto: string | null = null; // pedidoId que el servidor pidió reenviar en silencio
+    // Escribió con el hilo de ayer en pantalla: desde acá la charla es de hoy y no se rearma (se perdería lo nuevo).
+    if (diaHilo !== null) {
+      diaCargadoRef.current = diaEnAR(ahora);
+      setDiaHilo(diaEnAR(ahora));
+    }
     if (!auto) setMensajes((prev) =>
       pedidoReintentado
         ? [
@@ -879,6 +905,9 @@ export function VitaChatOverlay({
                 onPointerUp={soltarMic}
                 onPointerCancel={soltarMic}
                 onPointerLeave={soltarMic}
+                onKeyDown={(e) => teclaMic(e, () => void apretarMic())}
+                onKeyUp={(e) => teclaMic(e, soltarMic)}
+                onBlur={soltarMic}
                 onContextMenu={(e) => e.preventDefault()}
                 style={{ touchAction: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
                 disabled={silenciada || agotado || enviando}

@@ -47,10 +47,13 @@ function extensionDe(mimeType: string): string {
 export function useGrabacionVoz({
   onTranscripcion,
   onError,
+  onDescartado,
   manual = false,
 }: {
   onTranscripcion: (texto: string) => void;
   onError?: (mensaje: string) => void;
+  /** Solo en `manual`: el segmento fue muy corto y se descartó; el micrófono ya quedó apagado. */
+  onDescartado?: () => void;
   /**
    * "Mantené presionado para hablar" (como WhatsApp): graba desde que arranca,
    * sin detectar voz ni cortar por silencio; `terminar()` (al soltar) corta y
@@ -74,12 +77,16 @@ export function useGrabacionVoz({
 
   const onTranscripcionRef = useRef(onTranscripcion);
   const onErrorRef = useRef(onError);
+  const onDescartadoRef = useRef(onDescartado);
   useEffect(() => {
     onTranscripcionRef.current = onTranscripcion;
   }, [onTranscripcion]);
   useEffect(() => {
     onErrorRef.current = onError;
   }, [onError]);
+  useEffect(() => {
+    onDescartadoRef.current = onDescartado;
+  }, [onDescartado]);
 
   const actualizarEstado = useCallback((nuevo: EstadoVoz) => {
     estadoRef.current = nuevo;
@@ -132,7 +139,11 @@ export function useGrabacionVoz({
       if (duracion < DURACION_MINIMA_MS || blob.size === 0) {
         // Probablemente ruido, no una intervención real — se descarta sin
         // gastar una llamada de transcripción.
-        if (activoRef.current) actualizarEstado("escuchando");
+        if (manual) {
+          // Sin VAD no hay nada que retome: "escuchando" dejaría el micrófono abierto y trabado.
+          detener();
+          onDescartadoRef.current?.();
+        } else if (activoRef.current) actualizarEstado("escuchando");
         return;
       }
 
@@ -158,7 +169,7 @@ export function useGrabacionVoz({
         if (activoRef.current) actualizarEstado("escuchando");
       }
     },
-    [actualizarEstado]
+    [actualizarEstado, detener, manual]
   );
 
   const empezarSegmento = useCallback(() => {

@@ -79,6 +79,11 @@ export function elegirSesionActiva<T extends { id: string; created_at: string }>
   return mejor;
 }
 
+/** Mensajes que se sumaron en pantalla desde `desdeIso` (sin la bienvenida): una recarga del hilo no los pisa. */
+export function agregadosDesde<T extends { timestamp: string; bienvenida?: boolean }>(mensajes: T[], desdeIso: string): T[] {
+  return mensajes.filter((m) => !m.bienvenida && m.timestamp >= desdeIso);
+}
+
 /**
  * Decisión del usuario (2026-12-05): la primera vez del día vita abre con la bienvenida; si ya se charló hoy (día AR),
  * abre en la conversación. Solo cambia lo que se ve: vita se sigue acordando de todo (el contexto del modelo lo arma el servidor, no esta pantalla).
