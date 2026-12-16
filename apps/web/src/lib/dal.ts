@@ -2,6 +2,7 @@ import "server-only";
 
 import { cache } from "react";
 import { redirect } from "next/navigation";
+import { idDeToken } from "@/lib/auth/id-de-token";
 import { createClient } from "@/lib/supabase/server";
 import { consultarSuspension, requireNoSuspendida } from "@/lib/suspensiones/guardia";
 import { listarElders } from "@/lib/cuidadores/nucleo";
@@ -51,10 +52,7 @@ export const requireUser = cache(resolverUsuario);
 export const idSinVerificar = cache(async (): Promise<string | null> => {
   try {
     const { data } = await (await createClient()).auth.getSession();
-    const token = data.session?.access_token;
-    if (!token) return null;
-    const carga = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")) as { sub?: unknown };
-    return typeof carga.sub === "string" ? carga.sub : null;
+    return idDeToken(data.session?.access_token);
   } catch {
     return null;
   }
