@@ -62,8 +62,8 @@ import { listarDeHoy } from "@/lib/turnos/nucleo";
 
 export const runtime = "nodejs";
 // Segundos; tiene que ser un literal (Next lo lee estático). Alineado con PRESUPUESTO_RESPUESTA_MS
-// (lib/ai/presupuesto.ts), que explica cómo subirlo junto con el timeout de funciones de Netlify.
-export const maxDuration = 10;
+// (lib/ai/presupuesto.ts).
+export const maxDuration = 26;
 
 // Modelo y tope de tokens en lib/ai/modelo.ts (sonnet: punto justo de
 // latencia/calidad para una conversación con tool-calling).

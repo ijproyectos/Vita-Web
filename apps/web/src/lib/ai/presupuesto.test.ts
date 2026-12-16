@@ -14,8 +14,8 @@ import {
 } from "./presupuesto";
 
 describe("presupuesto de tiempo", () => {
-  it("el default es seguro para el timeout síncrono de Netlify (< 10 s)", () => {
-    expect(PRESUPUESTO_RESPUESTA_MS).toBeLessThan(10_000);
+  it("queda dentro del límite síncrono documentado de Netlify y del maxDuration de las rutas", () => {
+    expect(PRESUPUESTO_RESPUESTA_MS).toBeLessThanOrEqual(26_000);
     expect(TIMEOUT_PROVEEDOR_VOZ_MS).toBeLessThan(PRESUPUESTO_RESPUESTA_MS);
   });
   it("restante y corte", () => {
@@ -44,7 +44,7 @@ describe("presupuesto de tiempo", () => {
   });
   it("alcanzaParaOtraVuelta con el default permite una segunda vuelta tras una primera de ~4 s", () => {
     expect(alcanzaParaOtraVuelta(restanteMs(0, 4000))).toBe(true);
-    expect(alcanzaParaOtraVuelta(restanteMs(0, 7000))).toBe(false);
+    expect(alcanzaParaOtraVuelta(restanteMs(0, 18_000))).toBe(false);
   });
   it("la nota de corte aclara lo guardado", () => {
     expect(textoCortePorTiempo(0)).not.toContain("guardar");

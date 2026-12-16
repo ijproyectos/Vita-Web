@@ -4,17 +4,15 @@
 /**
  * Tiempo total que se le da a una respuesta del chat, contado desde que entra el request.
  *
- * DEFAULT SEGURO: 9 s. Una función síncrona de Netlify corta a los ~10 s si el sitio no tiene
- * el timeout subido, así que con un presupuesto mayor la plataforma mataría la función antes que
- * nosotros y el usuario vería un corte sin mensaje. Con 9 s la respuesta ya va por streaming (el
- * texto sale apenas llega) y, si el modelo no alcanza, se cierra prolijo con una nota.
+ * 25 s: Netlify documenta un límite de 60 s para funciones síncronas
+ * (https://docs.netlify.com/build/functions/configuration/). La respuesta va por streaming y, si el
+ * modelo no alcanza, se cierra prolijo con una nota. Si los logs muestran cortes de la plataforma
+ * antes (sitios con un timeout viejo de 10 o 26 s), pedirle a Netlify que lo suba o volver a 9 s.
  *
- * PARA SUBIRLO (p. ej. 25 s): primero subir el timeout de funciones del sitio `vitappweb` en
- * Netlify (depende del plan; no está verificado) y recién después cambiar esta constante y los
- * literales `maxDuration` de las rutas (`/api/chat`, `/api/voz/*`: Next exige un literal estático
- * en cada `route.ts`, no se puede importar) para que queden >= PRESUPUESTO_RESPUESTA_MS / 1000.
+ * Los literales `maxDuration` de `/api/chat` y `/api/voz/*` (Next exige un literal estático en cada
+ * `route.ts`, no se puede importar) tienen que quedar >= PRESUPUESTO_RESPUESTA_MS / 1000.
  */
-export const PRESUPUESTO_RESPUESTA_MS = 9_000;
+export const PRESUPUESTO_RESPUESTA_MS = 25_000;
 
 /** Reserva al final del presupuesto para cerrar el stream y guardar el mensaje. */
 export const MARGEN_CIERRE_MS = 1_000;

@@ -6,9 +6,8 @@ import { transcribirAudio } from "@/lib/voz/nucleo";
 import { respuestaSiSuspendida } from "@/lib/suspensiones/guardia";
 
 export const runtime = "nodejs";
-// Segundos; literal estático. Alineado con PRESUPUESTO_RESPUESTA_MS (lib/ai/presupuesto.ts): ahí está
-// cómo subirlo junto con el timeout de funciones de Netlify.
-export const maxDuration = 10;
+// Segundos; literal estático. Alineado con PRESUPUESTO_RESPUESTA_MS (lib/ai/presupuesto.ts).
+export const maxDuration = 26;
 
 // Un turno de voz son segundos de audio; 10 MB es holgado y corta abusos.
 const MAX_BYTES_AUDIO = 10 * 1024 * 1024;
