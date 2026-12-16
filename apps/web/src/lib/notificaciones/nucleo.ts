@@ -6,6 +6,7 @@ import { esEmailDeCuentaPorCodigo } from "@/lib/acceso-codigo/tipos";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   esDosisDeAyerVencida,
+  existiaDosisDeHoy,
   existiaParaDosis,
   esDosisVencida,
   fechaAyerEnAR,
@@ -99,7 +100,7 @@ export async function detectarDosisVencidas(
   const candidatos: Candidato[] = [];
   for (const m of (medicamentos ?? []) as FilaMedicamento[]) {
     const gracia = graciaPorElder.get(m.usuario_id) ?? graciaMin;
-    if (tocaEnFecha(m, hoyAR) && esDosisVencida(m.hora_programada, horaAR, gracia)) {
+    if (tocaEnFecha(m, hoyAR) && existiaDosisDeHoy(m, hoyAR) && esDosisVencida(m.hora_programada, horaAR, gracia)) {
       candidatos.push({ ...m, fechaAR: hoyAR });
     }
     if (tocaEnFecha(m, ayerAR) && existiaParaDosis(m, ayerAR) && esDosisDeAyerVencida(m.hora_programada, horaAR, gracia)) {

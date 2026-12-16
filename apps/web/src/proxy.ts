@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { idDeToken } from "@/lib/auth/id-de-token";
 import { COOKIE_ADMIN, leerSecretoSesion, opcionesCookieAdmin, renovarSiVigente } from "@/lib/admin/sesion";
 import { COOKIE_MODO_SIMPLE, OPCIONES_COOKIE_MODO_SIMPLE, modoSimpleActivoPara, rutaPermitidaModoSimple } from "@/lib/modo-simple/recordar";
 
@@ -30,18 +31,28 @@ export async function proxy(request: NextRequest) {
     }
   );
 
-  // Do not run code between createServerClient and getUser(): getUser()
-  // is what triggers the token refresh and the setAll() above.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Do not run code between createServerClient and this session read: it is
+  // what triggers the token refresh and the setAll() above.
+  // The app path uses getSession(): it refreshes an expired token but does not
+  // call Auth on every request. Its user is NOT verified, so here it only
+  // drives navigation; every page, action and route validates with getUser().
+  // The admin panel renews its second-factor cookie, so it does verify.
+  const ruta = request.nextUrl.pathname;
+  const esPanel = ruta === "/adminvita" || ruta.startsWith("/adminvita/");
+  let user: { id: string; email?: string } | null = null;
+  if (esPanel) {
+    user = (await supabase.auth.getUser()).data.user;
+  } else {
+    // Id from the token: reading `session.user` on the server logs a warning.
+    const id = idDeToken((await supabase.auth.getSession()).data.session?.access_token);
+    if (id) user = { id };
+  }
 
   // Panel /adminvita: la cookie de verificación (segundo factor) es DESLIZANTE. Los Server Components no pueden
   // escribir cookies, así que el vencimiento de 30 minutos de inactividad se corre acá, en cada vista del panel.
   // Los prefetch del router no cuentan como actividad y los POST (Server Actions, entre ellas el cierre de sesión) nunca renuevan: así el Set-Cookie que borra la cookie no se pisa. Solo se renueva una cookie ya válida para esta sesión.
-  const ruta = request.nextUrl.pathname;
   if (
-    (ruta === "/adminvita" || ruta.startsWith("/adminvita/")) &&
+    esPanel &&
     user?.email &&
     (request.method === "GET" || request.method === "HEAD") &&
     !request.headers.get("next-router-prefetch") &&

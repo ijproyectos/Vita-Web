@@ -9,7 +9,7 @@ import type { Condicion } from "@/lib/perfil/tipos";
 import { nombreConMayuscula } from "@/lib/perfil/formato";
 import { MENSAJE_LIMITE_CUIDADORES } from "@/lib/plan-gratis/logica";
 import { esEspaciado, tocaEnFecha } from "@/lib/medicamentos/frecuencia";
-import { aplicaHoy, esDosisVencida, fechaAyerEnAR, fechaEnAR, filtrarDosisDeAyerVencidas, FIN_VENTANA_MEDIANOCHE, horaEnAR, omitidasPorFecha } from "@/lib/medicamentos/nucleo";
+import { aplicaHoy, existiaDosisDeHoy, esDosisVencida, fechaAyerEnAR, fechaEnAR, filtrarDosisDeAyerVencidas, FIN_VENTANA_MEDIANOCHE, horaEnAR, omitidasPorFecha } from "@/lib/medicamentos/nucleo";
 import type { Medicamento } from "@/lib/medicamentos/tipos";
 import {
   SIN_NOMBRE,
@@ -120,7 +120,7 @@ export async function estadoHoyPorPerfil(supabase: Cliente, ids: string[]): Prom
           ).sort((a, b) => a.hora_programada.localeCompare(b.hora_programada))
         : [];
       const vencida =
-        deAyer[0] ?? deHoy.find((m) => !tomadas.has(m.id) && !omitida(m) && esDosisVencida(m.hora_programada, ahora, 0));
+        deAyer[0] ?? deHoy.find((m) => !tomadas.has(m.id) && !omitida(m) && existiaDosisDeHoy(m) && esDosisVencida(m.hora_programada, ahora, 0));
       salida.set(id, {
         tomadas: deHoy.filter((m) => tomadas.has(m.id)).length,
         total: deHoy.length,

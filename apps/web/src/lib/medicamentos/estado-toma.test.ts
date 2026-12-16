@@ -55,3 +55,21 @@ describe("contadorDeHoy", () => {
     expect(contadorDeHoy(filasTomas([], [t("z", "22:00")], "00:10"))).toBeNull();
   });
 });
+
+describe("tomas anteriores a cargar el remedio", () => {
+  // Cargado el 16/12 a las 10:00 (hora AR).
+  const alta = "2026-12-16T13:00:00Z";
+  const toma = (hora: string, tomado = false) => ({ id: hora, nombre: hora, dosis: "", hora, tomado, created_at: alta });
+
+  it("no se listan como sin confirmar; las posteriores y las marcadas sí", () => {
+    const filas = filasTomas([toma("08:00"), toma("09:00", true), toma("11:00")], [], "12:00", "2026-12-16");
+    expect(filas.map((f) => [f.hora, f.estado])).toEqual([
+      ["09:00", "tomada"],
+      ["11:00", "sin-confirmar"],
+    ]);
+  });
+
+  it("al día siguiente la misma hora cuenta", () => {
+    expect(filasTomas([toma("08:00")], [], "12:00", "2026-12-17")).toHaveLength(1);
+  });
+});

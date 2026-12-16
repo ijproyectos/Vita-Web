@@ -71,8 +71,12 @@ export async function InicioSoloMirar({
   const miembro = (familia ?? []).find((m) => m.id === pid);
   const vinculoId = miembro?.vinculoId ?? null;
 
-  const aTomas = (m: { id: string; nombre: string; hora_programada: string }, tomado: boolean) => ({
+  const aTomas = (m: (typeof medsHoy)[number] | (typeof deAyer)[number], tomado: boolean) => ({
     id: m.id,
+    created_at: m.created_at,
+    fecha_inicio: m.fecha_inicio,
+    intervalo_cantidad: m.intervalo_cantidad,
+    intervalo_unidad: m.intervalo_unidad,
     nombre: m.nombre,
     dosis: "",
     hora: m.hora_programada.slice(0, 5),

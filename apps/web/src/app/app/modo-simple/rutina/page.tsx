@@ -23,11 +23,13 @@ export default async function RutinaSimplePage(props: PageProps<"/app/modo-simpl
   const abrir = Array.isArray(params?.abrir) ? params.abrir[0] : params?.abrir;
 
   // Remedios y "No la tomé" en el mismo viaje.
-  const [hoy, omitidas] = await Promise.all([
+  const [todasHoy, omitidas] = await Promise.all([
     medicamentos.listarHoy(supabase, usuario.id),
     medicamentos.idsOmitidasDePersona(supabase, usuario.id, medicamentos.fechaEnAR()),
   ]);
   const ahora = medicamentos.horaEnAR();
+  // Igual que la pantalla principal: nada anterior a cargar el remedio.
+  const hoy = todasHoy.filter((m) => m.tomado || medicamentos.existiaDosisDeHoy(m));
   const { enGrupo } = proximoGrupoPendiente(hoy.filter((m) => !omitidas.has(m.id)), ahora);
   const filas = filasHoy(hoy, omitidas, new Set(enGrupo.map((m) => m.id)), ahora);
   // Lo mismo que la pantalla principal muestra de turnos y mediciones (y con la misma configuración).

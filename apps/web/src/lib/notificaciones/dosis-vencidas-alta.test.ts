@@ -29,3 +29,15 @@ describe("detectarDosisVencidas y el alta del medicamento", () => {
     expect(await vencidas("2026-10-01T12:00:00Z")).toHaveLength(1);
   });
 });
+
+describe("la dosis de hoy y el alta del medicamento", () => {
+  const aLas12 = new Date("2026-10-11T15:00:00Z"); // 12:00 AR del 11/10
+  const hoy = (creado: string) => detectarDosisVencidas(base({ medicamentos: [med(creado)], vinculos_cuidador: vinculos }), aLas12, 30);
+
+  it("no alerta si se cargó después de la hora (09:00 AR para las 08:00)", async () => {
+    expect(await hoy("2026-10-11T12:00:00Z")).toEqual([]);
+  });
+  it("alerta si se cargó antes de la hora", async () => {
+    expect(await hoy("2026-10-11T10:00:00Z")).toHaveLength(1); // 07:00 AR
+  });
+});

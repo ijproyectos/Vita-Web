@@ -43,3 +43,19 @@ describe("horasMalCargadas", () => {
     ]);
   });
 });
+
+describe("resumenHoy con un remedio recién cargado", () => {
+  it("no da por pendiente una toma anterior al alta", () => {
+    const base = { nombre: "Losartán", dosis: null, unidad: "mg", tomado: false, created_at: "2026-12-16T13:00:00Z" };
+    const r = resumenHoy(
+      [
+        { ...base, id: "antes", hora_programada: "08:00" },
+        { ...base, id: "despues", hora_programada: "11:00" },
+      ],
+      "12:00",
+      new Set(),
+      "2026-12-16"
+    );
+    expect(r.pendientes.map((p) => p.id)).toEqual(["despues"]);
+  });
+});

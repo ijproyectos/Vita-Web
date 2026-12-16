@@ -34,7 +34,7 @@ export default async function ModoSimplePage() {
   // esa sección está apagada (antes esperaban a las preferencias: una tanda más). "No la tomé" (057): esas dosis ya no
   // se piden (sin la migración, vacío). Medianoche (00:00-00:30 AR): la dosis de AYER sin tomar va primero, como
   // "Era ayer" en el resto de la app; fuera de la ventana listarVencidasDeAyer no consulta nada.
-  const [hoy, perfil, config, cuidadores, omitidasHoy, vencidasAyer, turnoLeido, medicionesLeidas, medirLeido, turnoProximoLeido] = await Promise.all([
+  const [todasHoy, perfil, config, cuidadores, omitidasHoy, vencidasAyer, turnoLeido, medicionesLeidas, medirLeido, turnoProximoLeido] = await Promise.all([
     medicamentos.listarHoy(supabase, usuario.id),
     conRespaldo(obtenerPerfilCacheado(usuario.id), null, "el perfil"),
     obtenerPrefs(supabase, usuario.id),
@@ -49,6 +49,8 @@ export default async function ModoSimplePage() {
     // Solo para la respuesta hablada de la charla: sin "ver turnos" no se menciona ninguno.
     conRespaldo(proximoTurnoParaCharla(supabase, usuario.id, ahoraHHMM), null, "el próximo turno"),
   ]);
+  // Una toma anterior a cargar el remedio no está vencida ni se olvidó.
+  const hoy = todasHoy.filter((m) => m.tomado || medicamentos.existiaDosisDeHoy(m));
   const turno = config.ver_turnos ? turnoLeido : null;
   const mediciones = config.ver_mediciones ? medicionesLeidas : null;
   const medirHoy = config.ver_mediciones ? medirLeido : [];
