@@ -13,6 +13,15 @@ import type { ResultadoAudio, ResultadoTranscripcion } from "./tipos";
 // (lib/ai/presupuesto.ts), para poder devolver un {error} prolijo antes de que la plataforma mate la función.
 const ENDPOINT_TRANSCRIPCIONES = "https://api.groq.com/openai/v1/audio/transcriptions";
 
+const ERROR_TRANSCRIPCION = "No se pudo transcribir el audio. Probá de nuevo o escribí el mensaje.";
+const ERROR_SINTESIS = "No se pudo generar el audio.";
+
+/** El cuerpo del proveedor queda en el log del servidor; al cliente nunca. */
+async function registrarFalloProveedor(operacion: string, respuesta: Response): Promise<void> {
+  const detalle = await respuesta.text().catch(() => "");
+  console.error(`voz: el proveedor rechazó la ${operacion}`, respuesta.status, detalle.slice(0, 500));
+}
+
 /**
  * Transcribe un turno de audio grabado a texto en español. Nunca lanza:
  * si falta GROQ_API_KEY, si la API responde con error, o si la request
@@ -40,8 +49,8 @@ export async function transcribirAudio(audio: Buffer | Blob, mimeType: string): 
     });
 
     if (!respuesta.ok) {
-      const detalle = await respuesta.text().catch(() => "");
-      return { error: `No se pudo transcribir el audio (${respuesta.status}). ${detalle}`.trim() };
+      await registrarFalloProveedor("transcripción", respuesta);
+      return { error: ERROR_TRANSCRIPCION };
     }
 
     const datos = (await respuesta.json()) as { text?: string };
@@ -52,7 +61,8 @@ export async function transcribirAudio(audio: Buffer | Blob, mimeType: string): 
 
     return { texto };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "Error de red al transcribir el audio." };
+    console.error("voz: fallo al transcribir", e);
+    return { error: ERROR_TRANSCRIPCION };
   }
 }
 
@@ -111,12 +121,13 @@ export async function generarAudio(texto: string, voz: VozTTS = "vita"): Promise
     });
 
     if (!respuesta.ok) {
-      const detalle = await respuesta.text().catch(() => "");
-      return { error: `No se pudo generar el audio (${respuesta.status}). ${detalle}`.trim() };
+      await registrarFalloProveedor("síntesis", respuesta);
+      return { error: ERROR_SINTESIS };
     }
 
     return { audio: await respuesta.arrayBuffer() };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "Error de red al generar el audio." };
+    console.error("voz: fallo al sintetizar", e);
+    return { error: ERROR_SINTESIS };
   }
 }

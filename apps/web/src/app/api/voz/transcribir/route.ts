@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { LIMITES_VOZ } from "@/lib/limites/logica";
+import { CODIGO_CUPO_VOZ, consumirCupoVoz } from "@/lib/voz/cupo";
 import { verificarLimitePedidos } from "@/lib/limites/nucleo";
 import { createClientConDispositivo } from "@/lib/supabase/dispositivo";
 import { transcribirAudio } from "@/lib/voz/nucleo";
@@ -52,6 +53,19 @@ export async function POST(request: Request) {
   }
   if (!archivo.type.startsWith("audio/")) {
     return NextResponse.json({ error: "El archivo no es un audio." }, { status: 415 });
+  }
+
+  if (archivo.size === 0) {
+    return NextResponse.json({ error: "Falta el audio a transcribir." }, { status: 400 });
+  }
+
+  // Tope diario por persona y global (migración 069; falla abierto).
+  const cupo = await consumirCupoVoz(user.id, "transcribir", archivo.size);
+  if (!cupo.ok) {
+    return NextResponse.json(
+      { error: cupo.mensaje, codigo: CODIGO_CUPO_VOZ },
+      { status: 429, headers: { "Retry-After": String(cupo.reintentarEnSegundos) } }
+    );
   }
 
   const resultado = await transcribirAudio(archivo, archivo.type);

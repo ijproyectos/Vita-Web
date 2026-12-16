@@ -137,3 +137,42 @@ revoke all on function public.reservar_intento_codigo(text) from public, anon, a
 revoke all on function public.liberar_intento_codigo(bigint) from public, anon, authenticated;
 grant execute on function public.reservar_intento_codigo(text) to service_role;
 grant execute on function public.liberar_intento_codigo(bigint) to service_role;
+
+-- Cupos diarios de voz (hablar = caracteres, transcribir = bytes de audio), por persona y globales. Reusa
+-- limites_pedidos (035): una fila por clave y día; el cron `dosis-vencidas` ya borra las viejas.
+-- Todo o nada: devuelve 0 si sumó en todas las claves, o el índice del primer tope que se pasaría (sin sumar).
+-- Rollback: drop function if exists public.consumir_cupos(text[], timestamptz, int, int[]);
+create or replace function public.consumir_cupos(p_claves text[], p_ventana_inicio timestamptz, p_cantidad int, p_maximos int[])
+returns int
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_cuenta int;
+begin
+  if p_claves is null or p_maximos is null or p_ventana_inicio is null or p_cantidad is null or p_cantidad <= 0
+     or cardinality(p_claves) <> cardinality(p_maximos) then
+    raise exception 'invalid_input' using errcode = '22023';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('consumir_cupos', 0));
+
+  for i in 1..cardinality(p_claves) loop
+    v_cuenta := coalesce(
+      (select l.cuenta from public.limites_pedidos l where l.clave = p_claves[i] and l.ventana_inicio = p_ventana_inicio), 0);
+    if v_cuenta::bigint + p_cantidad > p_maximos[i] then
+      return i;
+    end if;
+  end loop;
+
+  insert into public.limites_pedidos as l (clave, ventana_inicio, cuenta)
+  select c, p_ventana_inicio, p_cantidad from unnest(p_claves) c
+  on conflict (clave, ventana_inicio) do update set cuenta = l.cuenta + p_cantidad;
+  return 0;
+end;
+$$;
+
+revoke all on function public.consumir_cupos(text[], timestamptz, int, int[]) from public, anon, authenticated;
+grant execute on function public.consumir_cupos(text[], timestamptz, int, int[]) to service_role;

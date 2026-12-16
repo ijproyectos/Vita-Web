@@ -114,6 +114,8 @@ import { createClient } from "@supabase/supabase-js";
  * y, recién si acertó, crea la cuenta de ese mail o abre su sesión (equivale a "olvidé mi contraseña"). Aceptar va con el cliente
  * de SESIÓN (la RPC revalida el mail) y el aviso a quien invitó se manda después de eso.
  *
+ * También el cupo diario de voz (`lib/voz/cupo.ts`, `consumir_cupos`), con la cuenta de la sesión.
+ *
  * También el freno de los códigos de 6 dígitos (`lib/cuidadores/freno-codigo.ts`,
  * migración 069): con sesión, la cuenta sale de ella; sin sesión, solo cuenta intentos.
  *
