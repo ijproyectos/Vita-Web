@@ -13,7 +13,7 @@ import { SelectorFechaRueda } from "@/components/vita/selector-fecha-rueda";
 import { AgregarSaludCharla } from "@/components/vita/agregar-salud";
 import { TarjetaRemedioCharla, type RemedioGuardado } from "./remedio-charla";
 import { anioInicialRueda, nombreEscrito, textoFechaElegida } from "@/lib/onboarding/rueda-fecha";
-import { estadoVacio, leerRemediosDictados, mezclarEstado, proximoPaso, type EstadoPersona, type PasoConversacion, type RemedioDictado } from "@/lib/onboarding/conversacion";
+import { estadoVacio, leerRemediosDictados, leerRespuestaRemedios, mezclarEstado, proximoPaso, type EstadoPersona, type PasoConversacion, type RemedioDictado } from "@/lib/onboarding/conversacion";
 import {
   anioDeNacimiento,
   combinarPartes,
@@ -462,6 +462,21 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
   // se suman a los que faltan.
   function dictarRemedios(texto: string) {
     agregarBurbujaUsuario(texto);
+    // "No" / "ninguno" / "sí" contestan la pregunta: no son un remedio.
+    const respuesta = leerRespuestaRemedios(texto);
+    if (respuesta === "no") {
+      if (vista.tipo === "med-form") terminarRemedios();
+      else {
+        actualizarEstado(clave, { remediosRespondido: true });
+        avanzar(clave, ["Dale."]);
+      }
+      return;
+    }
+    if (respuesta === "si") {
+      if (vista.tipo === "med-form") decir("Dale, cargalo acá abajo.");
+      else empezarRemedios();
+      return;
+    }
     const nombres = leerRemediosDictados(texto);
     if (nombres.length === 0) {
       decir("No te entendí el nombre. Escribilo o elegilo en la tarjeta.");

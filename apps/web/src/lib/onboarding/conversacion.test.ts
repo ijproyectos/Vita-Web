@@ -6,6 +6,7 @@ import {
   proximoPaso,
   separarNombresRemedios,
   leerRemediosDictados,
+  leerRespuestaRemedios,
 } from "./conversacion";
 
 const HOY = "2026-11-06";
@@ -85,6 +86,29 @@ describe("leerRemediosDictados", () => {
   });
   it("también toma la vitamina D cada dos meses", () => {
     expect(leerRemediosDictados("también la vitamina D cada dos meses")).toEqual([{ nombre: "Vitamina D", dosis: "" }]);
+  });
+  it.each([
+    ["Alplax 0.5 mg", "Alplax", "0,5 mg"],
+    ["Alplax 0,5 mg.", "Alplax", "0,5 mg"],
+    ["Alplax .5 mg", "Alplax", "0,5 mg"],
+    ["Vitamina D 1.000 UI", "Vitamina D", "1000 ui"],
+    ["Metformina 850", "Metformina", ""],
+    ["Omega 3", "Omega 3", ""],
+    ["Sí, tomo Losartán", "Losartán", ""],
+  ])("lee %s", (texto, nombre, dosis) => {
+    expect(leerRemediosDictados(texto)).toEqual([{ nombre, dosis }]);
+  });
+  it("la coma pegada a un nombre sigue separando", () => {
+    expect(leerRemediosDictados("enalapril 0,5 mg,aspirina 100,losartán").map((r) => r.nombre)).toEqual(["Enalapril", "Aspirina", "Losartán"]);
+  });
+  it("las respuestas no son remedios", () => {
+    for (const no of ["no", "No.", "ninguno", "Ninguna", "nada", "no, nada", "no tomo ninguno"]) {
+      expect(leerRespuestaRemedios(no)).toBe("no");
+      expect(leerRemediosDictados(no)).toEqual([]);
+    }
+    for (const si of ["sí", "Si", "dale", "sí, claro"]) expect(leerRespuestaRemedios(si)).toBe("si");
+    expect(leerRespuestaRemedios("Losartán")).toBeNull();
+    expect(leerRespuestaRemedios("no tomo aspirina")).toBeNull();
   });
   it("texto vacío o solo números no da remedios", () => {
     expect(leerRemediosDictados("  ")).toEqual([]);
