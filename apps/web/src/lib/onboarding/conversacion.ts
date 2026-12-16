@@ -123,7 +123,7 @@ function capitalizar(texto: string): string {
 }
 
 // Una coma entre dos cifras es el decimal de una dosis ("0,5 mg"), no separa remedios.
-const SEPARADOR_REMEDIOS = /(?<!\d),|,(?!\d)|[;\n]|\s+y\s+|\s+e\s+/i;
+const SEPARADOR_REMEDIOS = /(?<!\d),|,(?!\d)|:(?!\d)|[;\n]|\s+y\s+|\s+e\s+/i;
 
 /** "Losartán, Metformina y Aspirina" -> 3 nombres, sin repetidos y con mayúscula. */
 export function separarNombresRemedios(texto: string): string[] {
@@ -146,22 +146,58 @@ export type RemedioDictado = { nombre: string; dosis: string };
 const DOSIS_DICTADA = /\b(?:de\s+)?(\d+(?:[.,]\d+)*)\s*(mg|mcg|µg|g|ml|ui|miligramos?|microgramos?|gramos?|mililitros?)\b/i;
 const UNIDAD_CORTA: Record<string, string> = { miligramo: "mg", miligramos: "mg", microgramo: "mcg", microgramos: "mcg", "µg": "mcg", gramo: "g", gramos: "g", mililitro: "ml", mililitros: "ml" };
 // Lo que se dice antes o después del nombre y no es el remedio.
-const RELLENO_INICIO = /^\s*(?:(?:yo\s+)?(?:s[ií]|tomo|toma|tomás|tomamos|toman|también|tambien|además|ademas|y|un|una|el|la|los|las)\s+)+/i;
+const RELLENO_INICIO = /^\s*(?:(?:yo\s+)?(?:s[ií]|no(?=\s+(?:solo|solamente))|pero|solo|solamente|[uú]nicamente|tengo|tiene|tomo|toma|tomás|tomamos|toman|también|tambien|además|ademas|y|un|una|el|la|los|las)\s+)+/i;
 const RELLENO_FIN = /\s+(?:a\s+la\s+(?:mañana|manana|tarde|noche)|al\s+mediod[ií]a|a\s+la\s+hora\s+de\s+\w+|antes\s+de\s+\w+|despu[eé]s\s+de\s+\w+|con\s+(?:el|la)\s+\w+|todos\s+los\s+d[ií]as|cada\s+\w+(?:\s+\w+)?|por\s+(?:la|el)\s+\w+|una\s+vez.*|dos\s+veces.*|\d+\s+veces.*)$/i;
 
-const RESPUESTA_NO = /^(?:no|nop|nada|ningun[oa]|ahora no|por ahora no|ningun[oa] por ahora)(?: (?:nada|ningun[oa]|gracias))?$|^no (?:tomo|toma|tomamos)(?: (?:nada|ningun[oa]|remedios|ningun remedio))?$/;
-const RESPUESTA_SI = /^(?:si|sip|claro|dale|ok|okey|bueno)(?: (?:si|claro|tomo|toma|tomamos|algunos?))?$/;
+// Dosis que no se pueden escribir como un solo número: fracciones ("1/2 mg"), combinadas ("160/12.5 mg") y
+// concentraciones ("100 mg/ml"). Se sacan del nombre y la dosis queda vacía, para completarla en la tarjeta.
+const UNIDAD = "(?:mg|mcg|µg|g|ml|ui|miligramos?|microgramos?|gramos?|mililitros?)(?![\\p{L}\\d])";
+const NUMERO = "\\d+(?:[.,]\\d+)*";
+const DOSIS_COMPUESTA = new RegExp(
+  `(?:\\bde\\s+)?(?<![\\p{L}\\d])(?:(?:${NUMERO}\\s*)?[½¼¾](?:\\s*${UNIDAD})?|${NUMERO}(?:\\s*${UNIDAD})?(?:\\s*[\\/+]\\s*(?:${NUMERO}(?:\\s*${UNIDAD})?|${UNIDAD}))+)(?:\\s*(?:comprimidos?|pastillas?|comp)(?![\\p{L}]))?`,
+  "iu"
+);
 
-/** "No", "ninguno", "sí"… son respuestas a la pregunta, no el nombre de un remedio. */
-export function leerRespuestaRemedios(texto: string): "no" | "si" | null {
-  const t = texto
+const PALABRAS_NO = new Set(["no", "nop", "nada", "ningun", "ninguno", "ninguna"]);
+const PALABRAS_SI = new Set(["si", "sip", "claro", "dale", "ok", "okey", "bueno", "tengo", "tiene", "tenemos", "tomo", "toma", "tomamos", "varios", "varias", "algunos", "algunas", "uno"]);
+// Acompañan una respuesta sin cambiarla ("nada por ahora, gracias", "no sé").
+const PALABRAS_DE_MAS = new Set(["gracias", "por", "ahora", "momento", "el", "la", "lo", "se", "me", "yo", "todavia", "aun", "hoy", "creo", "que", "mas", "un", "una", "de", "remedio", "remedios", "medicamento", "medicamentos", "pastilla", "pastillas"]);
+const FRASE_NEGATIVA = /^(?:no (?:tomo|toma|tomamos|tengo|tiene|se|me|recuerdo)|nada|ningun[oa]?)\b/;
+
+function sinAcentos(texto: string): string {
+  return texto
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
-  if (RESPUESTA_NO.test(t)) return "no";
-  return RESPUESTA_SI.test(t) ? "si" : null;
+}
+
+function soloPalabrasDeRespuesta(palabras: string[]): boolean {
+  return palabras.length > 0 && palabras.every((p) => PALABRAS_NO.has(p) || PALABRAS_SI.has(p) || PALABRAS_DE_MAS.has(p));
+}
+
+/** "No", "nada por ahora", "sí, varios"… son respuestas a la pregunta. Con cualquier otra palabra, null. */
+export function leerRespuestaRemedios(texto: string): "no" | "si" | null {
+  const palabras = sinAcentos(texto).split(" ").filter(Boolean);
+  if (!soloPalabrasDeRespuesta(palabras)) return null;
+  if (palabras.some((p) => PALABRAS_NO.has(p))) return "no";
+  return palabras.some((p) => PALABRAS_SI.has(p)) ? "si" : null;
+}
+
+/** Trozo de lo dictado que no puede ser el nombre de un remedio. */
+function noEsRemedio(trozo: string): boolean {
+  const t = sinAcentos(trozo);
+  return soloPalabrasDeRespuesta(t.split(" ").filter(Boolean)) || FRASE_NEGATIVA.test(t);
+}
+
+/**
+ * Qué hacer cuando contestan "no" a los remedios. Con la tarjeta abierta y remedios dictados no se cierra:
+ * los que falten guardar se perderían sin avisar.
+ */
+export function accionAlDecirNo(tarjetaAbierta: boolean, dictados: number): "sin-remedios" | "cerrar-tarjeta" | "seguir-en-tarjeta" {
+  if (!tarjetaAbierta) return "sin-remedios";
+  return dictados > 0 ? "seguir-en-tarjeta" : "cerrar-tarjeta";
 }
 
 /**
@@ -179,22 +215,30 @@ export function leerRemediosDictados(texto: string): RemedioDictado[] {
   const vistos = new Set<string>();
   const salida: RemedioDictado[] = [];
   for (const trozo of separarNombresRemedios(limpio)) {
+    if (noEsRemedio(trozo)) continue;
     let resto = trozo;
     let dosis = "";
-    const d = resto.match(DOSIS_DICTADA);
+    const compuesta = resto.match(DOSIS_COMPUESTA);
+    const d = compuesta ? null : resto.match(DOSIS_DICTADA);
+    if (compuesta) resto = resto.replace(compuesta[0], " ");
     if (d) {
-      const unidad = d[2].toLowerCase();
-      // "1.000 UI" son mil (separador de miles); "0.5" es un decimal.
-      const numero = /^[1-9]\d{0,2}(\.\d{3})+$/.test(d[1]) ? d[1].replace(/\./g, "") : d[1].replace(".", ",");
-      dosis = `${numero} ${UNIDAD_CORTA[unidad] ?? unidad}`;
+      const unidad = UNIDAD_CORTA[d[2].toLowerCase()] ?? d[2].toLowerCase();
+      // "1.000 UI" son mil; "1.125 mg" no se sabe (¿mil o decimal?) y la dosis queda para completar.
+      const conPunto = /^[1-9]\d{0,2}(\.\d{3})+$/.test(d[1]);
+      const sonMiles = conPunto && (unidad === "ui" || /\.(000|500)$/.test(d[1]));
+      if (!conPunto || sonMiles) dosis = `${sonMiles ? d[1].replace(/\./g, "") : d[1].replace(".", ",")} ${unidad}`;
       resto = resto.replace(d[0], " ");
     }
+    const hayDosis = Boolean(compuesta || d);
     for (let i = 0; i < 3; i++) resto = resto.replace(RELLENO_FIN, "");
     resto = resto.replace(RELLENO_INICIO, "").replace(/\s+de\s*$/i, "").trim();
     // Un número suelto al final es la dosis sin unidad. Una sola cifra sin dosis queda: es parte del nombre ("Omega 3").
-    resto = resto.replace(dosis ? /\s+\d+(?:[.,]\d+)*$/ : /\s+(?:\d{2,}|\d+[.,]\d+)(?:[.,]\d+)*$/, "");
+    // Salvo "Vitamina B 12" o "Coenzima Q 10": una o dos cifras tras una letra suelta son del nombre.
+    resto = resto.replace(hayDosis ? /\s+\d+(?:[.,]\d+)*$/ : /\s+(?:\d{2,}|\d+[.,]\d+)(?:[.,]\d+)*$/, (numero: string, en: number, completo: string) =>
+      /^\s+\d{1,2}$/.test(numero) && /(?:^|\s)\p{L}$/u.test(completo.slice(0, en)) ? numero : ""
+    );
     const nombre = capitalizar(resto);
-    if (!nombre || /^[\d.,]+$/.test(nombre) || leerRespuestaRemedios(nombre) || vistos.has(nombre.toLowerCase())) continue;
+    if (!nombre || /^[\d.,]+$/.test(nombre) || noEsRemedio(nombre) || vistos.has(nombre.toLowerCase())) continue;
     vistos.add(nombre.toLowerCase());
     salida.push({ nombre, dosis });
   }

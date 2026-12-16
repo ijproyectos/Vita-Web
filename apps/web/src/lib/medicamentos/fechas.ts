@@ -125,13 +125,19 @@ export function aplicaEnDia(medicamento: Pick<Medicamento, "dias_recurrentes">, 
 }
 
 /**
- * ¿El medicamento ya existía esa fecha (AR)? Mismo criterio que `esperadosEn`: con intervalo cuenta el alta
- * (`fecha_inicio` es el punto de partida y puede ser anterior); sin él, `fecha_inicio` si está cargada.
+ * ¿La dosis de `fecha` (AR) es posterior al alta del medicamento? La usan la vista y el cron de cuidadores.
+ * Cuenta el alta y su hora: cargado a las 23:00, la toma de las 08:00 de ese día nunca existió. `fecha_inicio`
+ * solo puede ADELANTAR ese punto (remedio que no es por intervalo y empezó antes de cargarlo): una posterior,
+ * que puede haber quedado de un intervalo que se quitó, no oculta una toma olvidada.
  */
-function existiaEn(m: ReglaToma & { created_at?: string }, fecha: string): boolean {
-  const alta = m.created_at ? fechaEnAR(new Date(m.created_at)) : null;
-  const desde = intervaloDe(m) ? alta : (m.fecha_inicio?.slice(0, 10) ?? alta);
-  return desde === null || desde <= fecha;
+export function existiaParaDosis(m: ReglaToma & { created_at?: string; hora_programada: string }, fecha: string): boolean {
+  if (!m.created_at) return true;
+  const creado = new Date(m.created_at);
+  const alta = fechaEnAR(creado);
+  const inicio = intervaloDe(m) ? null : m.fecha_inicio?.slice(0, 10);
+  if (inicio && inicio < alta) return inicio <= fecha;
+  if (alta !== fecha) return alta < fecha;
+  return horaEnAR(creado) <= m.hora_programada.slice(0, 5);
 }
 
 /**
@@ -154,7 +160,7 @@ export function filtrarDosisDeAyerVencidas<T extends Pick<Medicamento, "hora_pro
   return meds.filter(
     (m) =>
       tocaEnFecha(m, fechaAyer) &&
-      existiaEn(m, fechaAyer) &&
+      existiaParaDosis(m, fechaAyer) &&
       !tomadas.has(m.id) &&
       // Un remedio espaciado (más de 10 días) olvidado se sigue pidiendo todo el día siguiente.
       (esEspaciado(m) || esDosisDeAyerVencida(m.hora_programada, horaAhora, minutosGracia))

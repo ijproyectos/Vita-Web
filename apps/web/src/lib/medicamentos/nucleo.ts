@@ -51,6 +51,7 @@ export {
   esDosisVencida,
   fechaAyerEnAR,
   fechaDeTomaEnAR,
+  existiaParaDosis,
   filtrarDosisDeAyerVencidas,
   horaEnAR,
 } from "./fechas";
@@ -60,6 +61,7 @@ import {
   diasDeAdherencia,
   fechaAyerEnAR,
   fechaDeTomaEnAR,
+  existiaParaDosis,
   filtrarDosisDeAyerVencidas,
   horaEnAR,
 } from "./fechas";

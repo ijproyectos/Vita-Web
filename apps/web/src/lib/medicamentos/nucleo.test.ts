@@ -141,6 +141,18 @@ describe("filtrarDosisDeAyerVencidas y la fecha de alta", () => {
     // 22:00 AR del 10/10 (en UTC ya es 11/10)
     expect(filtrarDosisDeAyerVencidas([{ ...base, created_at: "2026-10-11T01:00:00Z" }], new Set(), ahora, 0)).toHaveLength(1);
   });
+  it("cargado a las 23:00, la de las 08:00 de ese día no está vencida", () => {
+    const med = { ...base, hora_programada: "08:00", created_at: "2026-10-11T02:00:00Z" }; // 23:00 AR del 10/10
+    expect(filtrarDosisDeAyerVencidas([med], new Set(), ahora, 0)).toEqual([]);
+  });
+  it("una fecha_inicio posterior (vieja) no oculta una dosis olvidada", () => {
+    const med = { ...base, created_at: "2026-10-01T12:00:00Z", fecha_inicio: "2026-12-20" };
+    expect(filtrarDosisDeAyerVencidas([med], new Set(), ahora, 0)).toHaveLength(1);
+  });
+  it("una fecha_inicio anterior al alta sí cuenta", () => {
+    const med = { ...base, hora_programada: "08:00", created_at: "2026-10-11T02:00:00Z", fecha_inicio: "2026-10-01" };
+    expect(filtrarDosisDeAyerVencidas([med], new Set(), ahora, 0)).toHaveLength(1);
+  });
   it("con intervalo cuenta el alta, no el punto de partida", () => {
     const med = { ...base, created_at: "2026-10-11T03:05:00Z", fecha_inicio: "2026-10-10", intervalo_cantidad: 2, intervalo_unidad: "meses" };
     expect(filtrarDosisDeAyerVencidas([med], new Set(), ahora, 0)).toEqual([]);

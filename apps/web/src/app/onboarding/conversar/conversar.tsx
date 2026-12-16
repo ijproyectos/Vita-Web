@@ -13,7 +13,7 @@ import { SelectorFechaRueda } from "@/components/vita/selector-fecha-rueda";
 import { AgregarSaludCharla } from "@/components/vita/agregar-salud";
 import { TarjetaRemedioCharla, type RemedioGuardado } from "./remedio-charla";
 import { anioInicialRueda, nombreEscrito, textoFechaElegida } from "@/lib/onboarding/rueda-fecha";
-import { estadoVacio, leerRemediosDictados, leerRespuestaRemedios, mezclarEstado, proximoPaso, type EstadoPersona, type PasoConversacion, type RemedioDictado } from "@/lib/onboarding/conversacion";
+import { accionAlDecirNo, estadoVacio, leerRemediosDictados, leerRespuestaRemedios, mezclarEstado, proximoPaso, type EstadoPersona, type PasoConversacion, type RemedioDictado } from "@/lib/onboarding/conversacion";
 import {
   anioDeNacimiento,
   combinarPartes,
@@ -465,7 +465,9 @@ export function ConversarOnboarding({ usoApp, estadoInicial }: { usoApp: UsoApp;
     // "No" / "ninguno" / "sí" contestan la pregunta: no son un remedio.
     const respuesta = leerRespuestaRemedios(texto);
     if (respuesta === "no") {
-      if (vista.tipo === "med-form") terminarRemedios();
+      const accion = accionAlDecirNo(vista.tipo === "med-form", dictados.length);
+      if (accion === "cerrar-tarjeta") terminarRemedios();
+      else if (accion === "seguir-en-tarjeta") decir("Dale. Cuando termines, tocá «Listo» en la tarjeta; los que no quieras guardar, «Saltear».");
       else {
         actualizarEstado(clave, { remediosRespondido: true });
         avanzar(clave, ["Dale."]);

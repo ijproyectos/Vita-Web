@@ -6,6 +6,7 @@ import { esEmailDeCuentaPorCodigo } from "@/lib/acceso-codigo/tipos";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   esDosisDeAyerVencida,
+  existiaParaDosis,
   esDosisVencida,
   fechaAyerEnAR,
   fechaEnAR,
@@ -31,6 +32,11 @@ type FilaMedicamento = ReglaToma & {
   hora_programada: string;
   dias_recurrentes: DiaSemana[] | null;
   fecha_fin?: string | null;
+  // Vienen del "*": la regla de "ya existía" y el intervalo (066) las leen.
+  created_at?: string;
+  fecha_inicio?: string | null;
+  intervalo_cantidad?: number | null;
+  intervalo_unidad?: string | null;
 };
 
 /**
@@ -96,7 +102,7 @@ export async function detectarDosisVencidas(
     if (tocaEnFecha(m, hoyAR) && esDosisVencida(m.hora_programada, horaAR, gracia)) {
       candidatos.push({ ...m, fechaAR: hoyAR });
     }
-    if (tocaEnFecha(m, ayerAR) && esDosisDeAyerVencida(m.hora_programada, horaAR, gracia)) {
+    if (tocaEnFecha(m, ayerAR) && existiaParaDosis(m, ayerAR) && esDosisDeAyerVencida(m.hora_programada, horaAR, gracia)) {
       candidatos.push({ ...m, fechaAR: ayerAR });
     }
   }
