@@ -160,3 +160,13 @@ it("trae la guía de cómo funciona la app en el bloque estático, con las panta
   // Le dice qué todavía no puede hacer, para que mande a la pantalla en vez de inventar.
   expect(SYSTEM_PROMPT).toContain("Lo que todavía no podés hacer vos desde el chat");
 });
+
+describe("alcance del chat", () => {
+  it("el prompt estático limita a vita a salud y a la app, y prohíbe lo demás", () => {
+    expect(SYSTEM_PROMPT).toContain("Alcance (regla de mayor prioridad");
+    expect(SYSTEM_PROMPT).toMatch(/matemática/);
+    expect(SYSTEM_PROMPT).toMatch(/scripts o código/);
+    expect(SYSTEM_PROMPT).toMatch(/actualidad/);
+    expect(SYSTEM_PROMPT).toMatch(/NO la respondas/);
+  });
+});
